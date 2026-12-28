@@ -1,0 +1,8 @@
+# Python dependencies required to run the Santi Villa Billing System backend.
+# Lists web framework, CORS, env loader, MySQL driver, TLS CA bundle, and WSGI server.
+flask
+flask-cors
+python-dotenv
+mysql-connector-python
+certifi
+gunicorn

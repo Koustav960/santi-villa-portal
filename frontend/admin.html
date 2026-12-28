@@ -1,0 +1,571 @@
+<!-- Admin Dashboard for Santi Villa Billing System with KPIs, WhatsApp parser, expenses, and ledger. -->
+<!-- Uses external CSS design system, PWA manifest, Lucide icons, and modular ES scripts. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0F766E">
+  <title>Santi Villa — Admin Dashboard</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/santi-villa.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/theme.css">
+  <link rel="stylesheet" href="css/depth3d.css">
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+  <script type="module" src="js/ui/adminUI.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-brand">
+          <div class="topbar-avatar-wrap brand-avatar-3d">
+            <img src="assets/santi-villa.png" alt="Santi Villa" class="brand-avatar" width="40" height="40">
+          </div>
+          <div class="topbar-title-group">
+            <h1 id="admin-pg-name" class="topbar-title">Santi Villa</h1>
+            <span class="topbar-subtitle">Admin Billing &amp; Room Ledger</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <label class="month-picker-wrap" aria-label="Select billing month">
+            <i data-lucide="calendar"></i>
+            <input id="top-month-input" type="month" class="month-input">
+          </label>
+
+          <div class="copy-group-wrap">
+            <select id="copy-floor-select" class="form-select form-input-sm copy-floor-select" aria-label="Floor for WhatsApp summary">
+              <option value="ALL">All Floors (1–27)</option>
+              <option value="Ground Floor">Ground (1–11)</option>
+              <option value="1st Floor">1st Floor (12–27)</option>
+            </select>
+            <button id="copy-summary-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d">
+              <i data-lucide="copy"></i>
+              <span>Copy Group Summary</span>
+            </button>
+            <button id="open-wa-hub-btn" type="button" class="btn-3d btn-emerald-3d btn-sm-3d">
+              <i data-lucide="send"></i>
+              <span>Send WhatsApp</span>
+            </button>
+          </div>
+
+          <button id="open-boarders-modal-btn" type="button" class="btn-3d btn-primary-3d btn-sm-3d">
+            <i data-lucide="users"></i>
+            <span>Manage Boarders</span>
+          </button>
+
+          <button type="button" class="btn-3d btn-secondary-3d btn-sm-3d" data-install-app>
+            <i data-lucide="smartphone"></i>
+            <span>Install App</span>
+          </button>
+
+          <button id="logout-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d" aria-label="Logout">
+            <i data-lucide="log-out"></i>
+            <span>Logout</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="dashboard-main">
+      <!-- 4 Elevated 3D KPI Cards -->
+      <section class="kpi-grid rise-in-3d" aria-label="Monthly Financial Summary">
+        <article class="kpi-card kpi-card-3d tilt-3d" data-tilt="subtle">
+          <div class="kpi-head">
+            <span class="kpi-label">Total Due</span>
+            <span class="kpi-icon kpi-icon-teal"><i data-lucide="wallet"></i></span>
+          </div>
+          <div id="kpi-total-due" class="kpi-value currency">₹0</div>
+          <div class="kpi-meta">Total monthly billed amount</div>
+        </article>
+
+        <article class="kpi-card kpi-card-3d tilt-3d" data-tilt="subtle">
+          <div class="kpi-head">
+            <span class="kpi-label">Collected</span>
+            <span class="kpi-icon kpi-icon-emerald"><i data-lucide="check-circle-2"></i></span>
+          </div>
+          <div id="kpi-collected" class="kpi-value currency">₹0</div>
+          <div class="kpi-meta">Settled collections</div>
+        </article>
+
+        <article class="kpi-card kpi-card-3d tilt-3d" data-tilt="subtle">
+          <div class="kpi-head">
+            <span class="kpi-label">Pending</span>
+            <span class="kpi-icon kpi-icon-amber"><i data-lucide="clock"></i></span>
+          </div>
+          <div id="kpi-pending" class="kpi-value currency">₹0</div>
+          <div id="kpi-pending-meta" class="kpi-meta">Awaiting boarder payment</div>
+        </article>
+
+        <article class="kpi-card kpi-card-3d tilt-3d" data-tilt="subtle">
+          <div class="kpi-head">
+            <span class="kpi-label">Food Opt-in</span>
+            <span class="kpi-icon kpi-icon-teal"><i data-lucide="utensils"></i></span>
+          </div>
+          <div id="kpi-food-count" class="kpi-value tabular-nums">0</div>
+          <div id="kpi-food-meta" class="kpi-meta">Boarders opted into meals</div>
+        </article>
+      </section>
+
+      <!-- Operating Expenses & Net Profit Strip -->
+      <section class="profit-strip" aria-label="Monthly Expenses and Net Profit">
+        <div class="profit-metrics">
+          <div class="profit-metric-item">
+            <span>Monthly Expenses:</span>
+            <strong id="kpi-expenses" class="currency">₹0</strong>
+          </div>
+          <div class="profit-metric-item">
+            <span>Net Profit (Collected − Expenses):</span>
+            <strong id="kpi-net-profit" class="currency">₹0</strong>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button id="open-expenses-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d">
+            <i data-lucide="receipt"></i>
+            <span>Manage Expenses</span>
+          </button>
+          <button id="export-csv-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d">
+            <i data-lucide="file-spreadsheet"></i>
+            <span>Export CSV</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Side Monthly Billing Form + Filterable Billing Ledger -->
+      <section id="workspace-grid" class="workspace-grid">
+        <aside class="panel-card card-3d" aria-label="Monthly Billing Input Form">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Monthly Billing Input</h2>
+              <p class="panel-subtitle">Enter room electricity, water &amp; food rate</p>
+            </div>
+            <button
+              id="toggle-billing-panel-btn"
+              type="button"
+              class="btn-3d btn-secondary-3d btn-sm-3d"
+              aria-expanded="true"
+            >
+              <i data-lucide="chevron-up"></i>
+              <span>Collapse</span>
+            </button>
+          </div>
+
+          <div id="billing-form-body">
+            <form id="generate-bills-form" class="auth-form">
+              <button id="open-paste-whatsapp-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d btn-block">
+                <i data-lucide="clipboard-paste"></i>
+                <span>Auto-Fill from WhatsApp List</span>
+              </button>
+
+              <div class="form-group">
+                <label for="gen-month-input" class="form-label">Billing Month</label>
+                <input id="gen-month-input" type="month" class="form-input" required>
+              </div>
+
+              <div class="form-group">
+                <label for="food-rate-input" class="form-label">Monthly Food Rate (₹)</label>
+                <input
+                  id="food-rate-input"
+                  type="number"
+                  min="0"
+                  step="50"
+                  value="3000"
+                  class="form-input tabular-nums"
+                  required
+                >
+              </div>
+
+              <div class="form-group">
+                <span class="form-label">Room-wise Electricity &amp; Water</span>
+                <div id="utility-floor-tabs" class="floor-tabs-mini" role="tablist" aria-label="Filter rooms by floor">
+                  <button type="button" class="floor-tab-btn is-active" data-floor-tab="Ground Floor">Ground (1–11)</button>
+                  <button type="button" class="floor-tab-btn" data-floor-tab="1st Floor">1st Floor (12–27)</button>
+                  <button type="button" class="floor-tab-btn" data-floor-tab="ALL">All (27)</button>
+                </div>
+                <div id="utility-rooms-list" class="utility-rooms-list"></div>
+              </div>
+
+              <div id="online-payment-controls" class="status-pill badge-emerald is-hidden">
+                <i data-lucide="qr-code" class="icon-sm"></i>
+                <span>Online UPI collection enabled</span>
+              </div>
+
+              <button id="generate-bills-btn" type="submit" class="btn-3d btn-primary-3d btn-block">
+                <i data-lucide="calculator"></i>
+                <span>Calculate &amp; Save Bills</span>
+              </button>
+            </form>
+          </div>
+        </aside>
+
+        <section class="panel-card card-3d" aria-label="Rooms and Boarders Billing Ledger">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Rooms &amp; Boarders Billing Ledger</h2>
+              <p id="ledger-count-label" class="panel-subtitle">Loading monthly ledger...</p>
+            </div>
+          </div>
+
+          <div class="filters-bar">
+            <div class="input-wrapper">
+              <span class="input-icon"><i data-lucide="search"></i></span>
+              <input
+                id="filter-search"
+                type="search"
+                class="form-input form-input-sm has-icon"
+                placeholder="Search name or phone..."
+              >
+            </div>
+
+            <select id="filter-floor" class="form-select form-input-sm" aria-label="Filter by floor">
+              <option value="ALL">All Floors</option>
+              <option value="Ground Floor">Ground Floor (1–11)</option>
+              <option value="1st Floor">1st Floor (12–27)</option>
+            </select>
+
+            <select id="filter-room" class="form-select form-input-sm" aria-label="Filter by room">
+              <option value="ALL">All Rooms</option>
+            </select>
+
+            <select id="filter-status" class="form-select form-input-sm" aria-label="Filter by payment status">
+              <option value="ALL">All Statuses</option>
+              <option value="PENDING">Pending</option>
+              <option value="PAID">Paid</option>
+            </select>
+
+            <select id="filter-food" class="form-select form-input-sm" aria-label="Filter by food opt-in">
+              <option value="ALL">All Food Plans</option>
+              <option value="OPT_IN">Food Opt-in</option>
+              <option value="OPT_OUT">Opted Out (₹0)</option>
+            </select>
+          </div>
+
+          <div id="ledger-table-wrap" class="table-scroll">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Room</th>
+                  <th>Boarder</th>
+                  <th class="num-col">Rent</th>
+                  <th class="num-col">Elec</th>
+                  <th class="num-col">Water</th>
+                  <th class="num-col">Food</th>
+                  <th class="num-col">Total</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="ledger-tbody"></tbody>
+            </table>
+          </div>
+
+          <div id="ledger-empty" class="empty-state is-hidden">
+            <i data-lucide="file-spreadsheet"></i>
+            <p class="empty-state-title">No bills found for this view</p>
+            <p>Adjust your filters or generate bills for the selected month using the side form.</p>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <footer class="credit-footer">
+      <span class="credit-badge">
+        <i data-lucide="code-2"></i>
+        <span>Engineered by <span class="credit-name">Koustav Sahoo</span></span>
+      </span>
+    </footer>
+  </div>
+
+  <!-- Boarder Management Modal -->
+  <div id="boarders-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="boarders-modal-heading">
+    <div class="modal-3d modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="boarders-modal-heading" class="panel-title">Manage Boarders</h2>
+          <p class="panel-subtitle">Add, update room/rent/food/deposit, or deactivate boarders</p>
+        </div>
+        <button id="close-boarders-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d" aria-label="Close modal">
+          <i data-lucide="x"></i>
+          <span>Close</span>
+        </button>
+      </div>
+
+      <div class="modal-body-scroll">
+        <div>
+          <div class="panel-header">
+            <h3 class="panel-title">Active Boarders</h3>
+            <button id="new-boarder-reset-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d">
+              <i data-lucide="user-plus"></i>
+              <span>Add New</span>
+            </button>
+          </div>
+          <div id="modal-boarders-list" class="boarder-list-stack"></div>
+        </div>
+
+        <form id="boarder-crud-form" class="auth-form">
+          <h3 id="boarder-form-title" class="panel-title">Add New Boarder</h3>
+
+          <div class="form-group">
+            <label for="boarder-name-input" class="form-label">Full Name</label>
+            <input id="boarder-name-input" type="text" class="form-input form-input-sm" placeholder="Boarder full name" required>
+          </div>
+
+          <div class="utility-inputs-grid">
+            <div class="form-group">
+              <label for="boarder-phone-input" class="form-label">10-Digit Mobile</label>
+              <input
+                id="boarder-phone-input"
+                type="tel"
+                inputmode="numeric"
+                maxlength="10"
+                class="form-input form-input-sm tabular-nums"
+                placeholder="9830112200"
+                required
+              >
+            </div>
+
+            <div class="form-group">
+              <label for="boarder-guardian-input" class="form-label">Guardian Phone</label>
+              <input
+                id="boarder-guardian-input"
+                type="tel"
+                inputmode="numeric"
+                maxlength="10"
+                class="form-input form-input-sm tabular-nums"
+                placeholder="Optional"
+              >
+            </div>
+          </div>
+
+          <div class="utility-inputs-grid">
+            <div class="form-group">
+              <label for="boarder-room-select" class="form-label">Assign Room (1–27)</label>
+              <select id="boarder-room-select" class="form-select form-input-sm" required></select>
+            </div>
+
+            <div class="form-group">
+              <label for="boarder-rent-input" class="form-label">Room Rent (₹)</label>
+              <input
+                id="boarder-rent-input"
+                type="number"
+                min="0"
+                step="100"
+                class="form-input form-input-sm tabular-nums"
+                placeholder="Base rent"
+              >
+            </div>
+          </div>
+
+          <div class="utility-inputs-grid">
+            <div class="form-group">
+              <label for="boarder-deposit-input" class="form-label">Security Deposit (₹)</label>
+              <input
+                id="boarder-deposit-input"
+                type="number"
+                min="0"
+                step="100"
+                value="0"
+                class="form-input form-input-sm tabular-nums"
+              >
+            </div>
+
+            <div class="form-group">
+              <label for="boarder-joining-input" class="form-label">Joining Date</label>
+              <input id="boarder-joining-input" type="date" class="form-input form-input-sm">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="boarder-pin-input" class="form-label">4-Digit Login PIN</label>
+            <input
+              id="boarder-pin-input"
+              type="text"
+              inputmode="numeric"
+              maxlength="4"
+              class="form-input form-input-sm tabular-nums"
+              placeholder="e.g. 1234"
+              required
+            >
+          </div>
+
+          <div class="toggle-row">
+            <span class="form-label">Monthly Food Plan</span>
+            <label class="toggle-switch">
+              <input id="boarder-food-checkbox" type="checkbox" checked>
+              <span>Food Opt-in (Yes)</span>
+            </label>
+          </div>
+
+          <div class="modal-form-actions">
+            <button type="submit" class="btn-3d btn-primary-3d btn-sm-3d">
+              <i data-lucide="save"></i>
+              <span id="boarder-save-label">Add Boarder</span>
+            </button>
+
+            <button id="boarder-deactivate-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d is-hidden">
+              <i data-lucide="user-x"></i>
+              <span>Deactivate</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Auto-Fill from WhatsApp Paste Modal -->
+  <div id="paste-whatsapp-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="paste-wa-title">
+    <div class="modal-3d modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="paste-wa-title" class="panel-title">Auto-Fill from WhatsApp Utility Lists</h2>
+          <p class="panel-subtitle">Paste Sagar Da's Electric &amp; Water messages to populate all 27 rooms in 1 second</p>
+        </div>
+        <button id="close-paste-whatsapp-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <form id="paste-whatsapp-form" class="auth-form">
+        <div class="modal-body-scroll">
+          <div class="form-group">
+            <label for="paste-electric-input" class="form-label">Electric Bill WhatsApp Message</label>
+            <textarea id="paste-electric-input" class="whatsapp-textarea" placeholder="Paste Electric Bill text (e.g. *2* no room - *330*)"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="paste-water-input" class="form-label">Water Bill WhatsApp Message</label>
+            <textarea id="paste-water-input" class="whatsapp-textarea" placeholder="Paste Water Bill text (e.g. *2* no room - *Ankit-50* *Rakesh -50*)"></textarea>
+          </div>
+        </div>
+        <button type="submit" class="btn-3d btn-primary-3d btn-block">
+          <i data-lucide="wand-2"></i>
+          <span>Parse &amp; Fill Room Inputs</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <section id="wa-hub-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="wa-hub-title">
+    <div class="modal-3d modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="wa-hub-title" class="panel-title">WhatsApp Group &amp; Bulk Sender</h2>
+          <p class="panel-subtitle">Send spacious room-by-room group summary or message every boarder quickly</p>
+        </div>
+        <button id="close-wa-hub-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <div id="wa-hub-tabs" class="segmented-3d" data-active-index="0" role="tablist">
+        <span class="segmented-pill-slider" aria-hidden="true"></span>
+        <button type="button" class="segmented-btn is-active" role="tab" aria-selected="true" data-wa-tab="group">
+          <i data-lucide="users"></i>
+          <span>Group Summary</span>
+        </button>
+        <button type="button" class="segmented-btn" role="tab" aria-selected="false" data-wa-tab="bulk">
+          <i data-lucide="send"></i>
+          <span>Send to All (1-by-1)</span>
+        </button>
+      </div>
+
+      <div id="wa-panel-group" class="auth-form">
+        <div class="wa-hub-controls">
+          <div class="row-actions">
+            <select id="wa-hub-floor" class="form-select form-input-sm" aria-label="Floor filter">
+              <option value="ALL">All Floors (1–27)</option>
+              <option value="Ground Floor">Ground (1–11)</option>
+              <option value="1st Floor">1st Floor (12–27)</option>
+            </select>
+            <select id="wa-hub-format" class="form-select form-input-sm" aria-label="Message format">
+              <option value="detailed">Detailed Breakdown</option>
+              <option value="compact">Total Only (Quick Scan)</option>
+            </select>
+          </div>
+          <span class="form-hint">Rooms spaced cleanly so students spot their room fast.</span>
+        </div>
+
+        <pre id="wa-group-preview" class="wa-preview-box">Loading summary...</pre>
+
+        <div class="student-actions-row">
+          <button id="wa-hub-copy-btn" type="button" class="btn-3d btn-secondary-3d btn-block">
+            <i data-lucide="copy"></i>
+            <span>Copy Message</span>
+          </button>
+          <a id="wa-group-share-link" href="#" target="_blank" rel="noopener noreferrer" class="btn-3d btn-emerald-3d btn-block">
+            <i data-lucide="message-circle"></i>
+            <span>Open WhatsApp &amp; Send to Group</span>
+          </a>
+        </div>
+      </div>
+
+      <div id="wa-panel-bulk" class="auth-form is-hidden">
+        <div class="wa-hub-controls">
+          <select id="wa-bulk-filter" class="form-select form-input-sm copy-floor-select" aria-label="Recipients filter">
+            <option value="PENDING">Pending Boarders Only</option>
+            <option value="ALL">All Billed Boarders</option>
+          </select>
+          <span id="wa-bulk-progress" class="status-pill badge-teal">0 / 0 Sent</span>
+        </div>
+
+        <div id="wa-queue-list" class="wa-queue-list"></div>
+
+        <button id="wa-send-next-btn" type="button" class="btn-3d btn-emerald-3d btn-block">
+          <i data-lucide="send"></i>
+          <span id="wa-send-next-label">Send Next in WhatsApp</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Monthly Expenses & Net Profit Modal -->
+  <div id="expenses-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="expenses-modal-title">
+    <div class="modal-3d modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="expenses-modal-title" class="panel-title">Monthly PG Expenses</h2>
+          <p class="panel-subtitle">Track groceries, electricity board bill, maid, Wi-Fi &amp; repairs</p>
+        </div>
+        <button id="close-expenses-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="modal-body-scroll">
+        <div>
+          <h3 class="panel-title">Recorded Expenses</h3>
+          <div id="expenses-list" class="boarder-list-stack"></div>
+        </div>
+        <form id="expense-add-form" class="auth-form">
+          <h3 class="panel-title">Add Expense</h3>
+          <div class="form-group">
+            <label for="expense-category-select" class="form-label">Category</label>
+            <select id="expense-category-select" class="form-select form-input-sm">
+              <option value="Electricity Board">Electricity Board Bill</option>
+              <option value="Groceries & Gas">Groceries &amp; Gas</option>
+              <option value="Staff & Maid">Staff &amp; Maid</option>
+              <option value="Wi-Fi & Water">Wi-Fi &amp; Water</option>
+              <option value="Maintenance">Maintenance &amp; Repairs</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="expense-desc-input" class="form-label">Description</label>
+            <input id="expense-desc-input" type="text" class="form-input form-input-sm" placeholder="e.g. WBSEDCL meter bill" required>
+          </div>
+          <div class="form-group">
+            <label for="expense-amount-input" class="form-label">Amount (₹)</label>
+            <input id="expense-amount-input" type="number" min="1" step="1" class="form-input form-input-sm tabular-nums" required>
+          </div>
+          <button type="submit" class="btn-3d btn-primary-3d btn-block">
+            <i data-lucide="plus-circle"></i>
+            <span>Add Expense</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

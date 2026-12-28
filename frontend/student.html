@@ -1,0 +1,225 @@
+<!-- Mobile-first Student Portal for Santi Villa boarders to inspect bills, change PIN, and print PDF receipts. -->
+<!-- Uses shared light-mode 3D CSS, PWA manifest, Lucide icons, and modular ES scripts. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0F766E">
+  <title>Santi Villa — Student Portal</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/santi-villa.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/theme.css">
+  <link rel="stylesheet" href="css/depth3d.css">
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+  <script type="module" src="js/ui/studentUI.js"></script>
+</head>
+<body>
+  <div class="app-shell no-print">
+    <header class="topbar">
+      <div class="student-topbar-inner">
+        <div class="topbar-brand">
+          <div class="topbar-avatar-wrap brand-avatar-3d">
+            <img src="assets/santi-villa.png" alt="Santi Villa" class="brand-avatar" width="40" height="40">
+          </div>
+          <div class="topbar-title-group">
+            <h1 id="student-pg-name" class="topbar-title">Santi Villa</h1>
+            <span id="student-header-meta" class="topbar-subtitle">Loading boarder profile...</span>
+          </div>
+        </div>
+
+        <div class="row-actions">
+          <button type="button" class="btn-3d btn-secondary-3d btn-xs-3d" data-install-app title="Install Santi Villa App">
+            <i data-lucide="smartphone"></i>
+            <span>App</span>
+          </button>
+          <button id="student-logout-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Logout">
+            <i data-lucide="log-out"></i>
+            <span>Logout</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="student-main">
+      <!-- Boarder Profile & Quick Security Actions -->
+      <section class="panel-card card-3d" aria-label="Boarder Profile Summary">
+        <div class="student-profile-strip">
+          <div class="profile-stat">
+            <span class="profile-stat-label">Floor &amp; Room</span>
+            <span id="profile-room" class="profile-stat-val">-</span>
+          </div>
+          <div class="profile-stat">
+            <span class="profile-stat-label">Security Deposit</span>
+            <span id="profile-deposit" class="profile-stat-val currency">₹0</span>
+          </div>
+          <div class="profile-stat">
+            <span class="profile-stat-label">Food Plan</span>
+            <span id="profile-food" class="profile-stat-val">-</span>
+          </div>
+        </div>
+        <div class="student-actions-row">
+          <button id="open-change-pin-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d">
+            <i data-lucide="key-round"></i>
+            <span>Change 4-Digit PIN</span>
+          </button>
+          <button type="button" class="btn-3d btn-secondary-3d btn-sm-3d" data-install-app>
+            <i data-lucide="download"></i>
+            <span>Install Mobile App</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Highlighted Current Month Itemized Bill Card -->
+      <section id="current-bill-card" class="bill-hero-card card-3d tilt-3d rise-in-3d" data-tilt="subtle" aria-label="Current Month Bill">
+        <div class="bill-hero-header">
+          <div>
+            <span class="bill-month-eyebrow">Current Month Bill</span>
+            <h2 id="current-bill-month" class="bill-month-heading">Loading...</h2>
+          </div>
+          <span id="current-bill-status" class="status-pill status-pending">
+            <i data-lucide="clock" class="icon-sm"></i>
+            <span>PENDING</span>
+          </span>
+        </div>
+
+        <div class="bill-total-banner">
+          <div>
+            <div class="bill-total-label">Total Payable</div>
+            <div id="current-bill-total" class="bill-total-amount currency">₹0</div>
+          </div>
+          <span id="current-bill-due-tag" class="status-pill badge-teal">
+            <i data-lucide="receipt" class="icon-sm"></i>
+            <span>Itemized</span>
+          </span>
+        </div>
+
+        <div class="bill-line-items">
+          <div class="bill-line-row">
+            <span class="bill-line-label"><i data-lucide="home"></i><span>Room Rent</span></span>
+            <span id="line-rent" class="bill-line-value currency">₹0</span>
+          </div>
+          <div class="bill-line-row">
+            <span class="bill-line-label"><i data-lucide="zap"></i><span>Electricity Share</span></span>
+            <span id="line-electricity" class="bill-line-value currency">₹0</span>
+          </div>
+          <div class="bill-line-row">
+            <span class="bill-line-label"><i data-lucide="droplets"></i><span>Water Share</span></span>
+            <span id="line-water" class="bill-line-value currency">₹0</span>
+          </div>
+          <div class="bill-line-row">
+            <span class="bill-line-label"><i data-lucide="utensils"></i><span>Food Charge</span></span>
+            <span id="line-food" class="bill-line-value currency">₹0</span>
+          </div>
+          <div id="line-prev-due-row" class="bill-line-row is-hidden">
+            <span class="bill-line-label"><i data-lucide="alert-circle"></i><span>Previous Unpaid Due</span></span>
+            <span id="line-prev-due" class="bill-line-value currency">₹0</span>
+          </div>
+        </div>
+
+        <!-- Cash Payment Info Box (visible when ENABLE_ONLINE_PAYMENT is false) -->
+        <div id="cash-payment-box" class="payment-info-box" role="note">
+          <i data-lucide="banknote"></i>
+          <div>
+            <div id="cash-payment-title" class="payment-info-title">Cash Payment Instructions</div>
+            <p id="cash-payment-desc">
+              Pay cash directly to Admin to mark your bill as Paid. Online UPI payment will be enabled in a future update.
+            </p>
+          </div>
+        </div>
+
+        <!-- UPI Payment Container (hidden when ENABLE_ONLINE_PAYMENT is false) -->
+        <div id="upi-payment-container" class="payment-info-box is-settled is-hidden" aria-hidden="true">
+          <i data-lucide="qr-code"></i>
+          <div>
+            <div class="payment-info-title">Pay via UPI &amp; Submit UTR</div>
+            <p id="upi-payee-info">Scan UPI QR or pay to PG UPI ID, then submit your 12-digit UTR below.</p>
+            <div id="upi-qr-wrap" class="upi-qr-wrap is-hidden">
+              <img id="upi-qr-img" src="" alt="Santi Villa UPI QR" width="160" height="160">
+            </div>
+            <form id="student-utr-form" class="modal-form-actions">
+              <input id="student-utr-input" type="text" maxlength="24" class="form-input form-input-sm tabular-nums" placeholder="Enter 12-digit UTR">
+              <button type="submit" class="btn-3d btn-emerald-3d btn-sm-3d">Submit UTR</button>
+            </form>
+          </div>
+        </div>
+
+        <button id="download-receipt-btn" type="button" class="btn-3d btn-primary-3d btn-block" disabled>
+          <i data-lucide="file-down"></i>
+          <span>Download Receipt (PDF)</span>
+        </button>
+      </section>
+
+      <section id="current-bill-empty" class="bill-hero-card card-3d empty-state is-hidden">
+        <i data-lucide="receipt"></i>
+        <p class="empty-state-title">No monthly bill generated yet</p>
+        <p>Your upcoming Santi Villa bill will appear here once generated by Admin.</p>
+      </section>
+
+      <!-- Past Months History -->
+      <section class="panel-card card-3d" aria-label="Past Months Billing History">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Past Months History</h2>
+            <p class="panel-subtitle">Previous monthly statements &amp; receipts</p>
+          </div>
+        </div>
+
+        <div id="history-bills-list" class="history-list"></div>
+
+        <div id="history-empty" class="empty-state is-hidden">
+          <i data-lucide="history"></i>
+          <p class="empty-state-title">No past statements yet</p>
+          <p>Previous monthly bills will show up here after your next billing cycle.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="credit-footer">
+      <span class="credit-badge">
+        <i data-lucide="code-2"></i>
+        <span>Engineered by <span class="credit-name">Koustav Sahoo</span></span>
+      </span>
+    </footer>
+  </div>
+
+  <!-- Change 4-Digit PIN Modal -->
+  <div id="change-pin-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="change-pin-title">
+    <div class="modal-3d">
+      <div class="modal-header">
+        <div>
+          <h2 id="change-pin-title" class="panel-title">Change 4-Digit Login PIN</h2>
+          <p class="panel-subtitle">Keep your account private with your own secret PIN</p>
+        </div>
+        <button id="close-change-pin-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <form id="change-pin-form" class="auth-form">
+        <div class="form-group">
+          <label for="current-pin-input" class="form-label">Current 4-Digit PIN</label>
+          <input id="current-pin-input" type="password" inputmode="numeric" maxlength="4" class="form-input form-input-sm tabular-nums" required>
+        </div>
+        <div class="form-group">
+          <label for="new-pin-input" class="form-label">New 4-Digit PIN</label>
+          <input id="new-pin-input" type="password" inputmode="numeric" maxlength="4" class="form-input form-input-sm tabular-nums" required>
+        </div>
+        <div class="form-group">
+          <label for="confirm-pin-input" class="form-label">Confirm New PIN</label>
+          <input id="confirm-pin-input" type="password" inputmode="numeric" maxlength="4" class="form-input form-input-sm tabular-nums" required>
+        </div>
+        <button type="submit" class="btn-3d btn-primary-3d btn-block">
+          <i data-lucide="shield-check"></i>
+          <span>Update PIN</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <section id="printable-receipt" class="print-only" aria-label="Printable Payment Receipt"></section>
+</body>
+</html>

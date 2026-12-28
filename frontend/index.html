@@ -1,0 +1,200 @@
+<!-- Entry login page for the Santi Villa Billing System with Admin and Student access. -->
+<!-- Uses external CSS design tokens, 3D depth styles, Lucide icons, and modular ES scripts. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0F766E">
+  <title>Santi Villa</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/santi-villa.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/theme.css">
+  <link rel="stylesheet" href="css/depth3d.css">
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+  <script type="module" src="js/ui/effects3d.js"></script>
+</head>
+<body>
+  <main class="auth-shell">
+    <div class="auth-container rise-in-3d">
+      <section id="login-card" class="auth-card card-3d tilt-3d" data-tilt="subtle" aria-label="Santi Villa Sign In">
+        <header class="brand-header">
+          <div class="brand-avatar-wrap brand-avatar-3d">
+            <img
+              src="assets/santi-villa.png"
+              alt="Santi Villa Building"
+              class="brand-avatar"
+              width="80"
+              height="80"
+            >
+          </div>
+          <div>
+            <h1 id="pg-brand-name" class="brand-title">Santi Villa</h1>
+          </div>
+          <div class="brand-meta">
+            <span id="payment-mode-pill" class="status-pill badge-teal">
+              <i data-lucide="banknote" class="icon-sm"></i>
+              <span>Cash Collection Mode</span>
+            </span>
+          </div>
+        </header>
+
+        <div id="role-switcher" class="segmented-3d" data-active-index="0" role="tablist" aria-label="Login role">
+          <span class="segmented-pill-slider" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="segmented-btn is-active"
+            role="tab"
+            aria-selected="true"
+            data-tab-target="admin"
+          >
+            <i data-lucide="shield-check"></i>
+            <span>Admin</span>
+          </button>
+          <button
+            type="button"
+            class="segmented-btn"
+            role="tab"
+            aria-selected="false"
+            data-tab-target="student"
+          >
+            <i data-lucide="user-check"></i>
+            <span>Student</span>
+          </button>
+        </div>
+
+        <div id="login-error-banner" class="form-feedback is-hidden" role="alert">
+          <i data-lucide="alert-circle"></i>
+          <span id="login-error-text"></span>
+        </div>
+
+        <form id="admin-login-form" class="auth-form tab-panel" data-tab-panel="admin" novalidate>
+          <div class="form-group">
+            <label for="admin-username" class="form-label">Admin Username</label>
+            <div class="input-wrapper">
+              <span class="input-icon"><i data-lucide="user"></i></span>
+              <input
+                id="admin-username"
+                name="username"
+                type="text"
+                class="form-input has-icon"
+                placeholder="Enter admin username"
+                autocomplete="username"
+                required
+              >
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="admin-password" class="form-label">Password</label>
+            <div class="input-wrapper">
+              <span class="input-icon"><i data-lucide="lock"></i></span>
+              <input
+                id="admin-password"
+                name="password"
+                type="password"
+                class="form-input has-icon has-action"
+                placeholder="Enter admin password"
+                autocomplete="current-password"
+                required
+              >
+              <button
+                type="button"
+                class="input-action-btn"
+                data-toggle-secret="admin-password"
+                aria-label="Show password"
+              >
+                <i data-lucide="eye"></i>
+              </button>
+            </div>
+          </div>
+
+          <button id="admin-submit-btn" type="submit" class="btn-3d btn-primary-3d btn-block">
+            <i data-lucide="log-in"></i>
+            <span data-btn-label>Sign in as Admin</span>
+          </button>
+        </form>
+
+        <form id="student-login-form" class="auth-form tab-panel is-hidden" data-tab-panel="student" novalidate>
+          <div class="form-group">
+            <label for="student-phone" class="form-label">Registered Mobile Number</label>
+            <div class="input-wrapper">
+              <span class="input-icon"><i data-lucide="phone"></i></span>
+              <span class="input-prefix tabular-nums">+91</span>
+              <input
+                id="student-phone"
+                name="phone"
+                type="tel"
+                inputmode="numeric"
+                maxlength="10"
+                class="form-input has-prefix tabular-nums"
+                placeholder="10-digit mobile number"
+                autocomplete="tel-national"
+                required
+              >
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="student-pin" class="form-label">4-Digit PIN</label>
+            <div class="input-wrapper">
+              <span class="input-icon"><i data-lucide="key-round"></i></span>
+              <input
+                id="student-pin"
+                name="pin_code"
+                type="password"
+                inputmode="numeric"
+                maxlength="4"
+                class="form-input has-icon has-action tabular-nums"
+                placeholder="Enter 4-digit PIN"
+                autocomplete="one-time-code"
+                required
+              >
+              <button
+                type="button"
+                class="input-action-btn"
+                data-toggle-secret="student-pin"
+                aria-label="Show PIN"
+              >
+                <i data-lucide="eye"></i>
+              </button>
+            </div>
+            <span class="form-hint">Use your 4-digit PIN to inspect monthly statements.</span>
+          </div>
+
+          <button id="student-submit-btn" type="submit" class="btn-3d btn-emerald-3d btn-block">
+            <i data-lucide="receipt"></i>
+            <span data-btn-label>View My Bills</span>
+          </button>
+        </form>
+
+        <footer class="auth-footer">
+          <span class="auth-footer-item">
+            <i data-lucide="building-2"></i>
+            <span>Rooms 1–27 Ledger</span>
+          </span>
+          <span class="auth-footer-item">
+            <i data-lucide="shield"></i>
+            <span>Santi Villa Billing</span>
+          </span>
+        </footer>
+      </section>
+
+      <div class="auth-credit-row">
+        <button type="button" class="btn-3d btn-secondary-3d btn-xs-3d" data-install-app>
+          <i data-lucide="smartphone"></i>
+          <span>Install App</span>
+        </button>
+        <span class="credit-badge">
+          <i data-lucide="code-2"></i>
+          <span>Engineered by <span class="credit-name">Koustav Sahoo</span></span>
+        </span>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
