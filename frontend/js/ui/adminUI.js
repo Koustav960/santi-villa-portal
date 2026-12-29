@@ -17,9 +17,23 @@ import {
   fetchMonthlyBills,
   generateMonthlyBills,
   markBillPaid,
-  parseWhatsAppUtilities,
 } from "../api/billApi.js";
 import { initIcons, initPwaInstall, initTiltEffects, showToast } from "./effects3d.js";
+
+function getDefaultBillingMonth() {
+  const now = new Date();
+  let year = now.getFullYear();
+  let month = now.getMonth() + 1;
+  // During the 1st-15th of a month, PG collection is for the previous completed month.
+  if (now.getDate() <= 15) {
+    month -= 1;
+    if (month === 0) {
+      month = 12;
+      year -= 1;
+    }
+  }
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
 
 const state = {
   rooms: [],
@@ -36,7 +50,7 @@ const state = {
     net_profit: 0,
     total_bills: 0,
   },
-  selectedMonth: new Date().toISOString().slice(0, 7),
+  selectedMonth: getDefaultBillingMonth(),
   enableOnlinePayment: false,
   editingBoarderId: null,
   activeUtilityFloor: "Ground Floor",
@@ -220,61 +234,6 @@ function renderRoomUtilityInputs() {
   applyUtilityFloorVisibility();
 }
 
-function applyParsedUtilities(parsed) {
-  const elecTotals = parsed?.electricity?.room_totals || {};
-  const elecOverrides = parsed?.electricity?.custom_overrides || {};
-  const waterTotals = parsed?.water?.room_totals || {};
-  const waterOverrides = parsed?.water?.custom_overrides || {};
-
-  let filledRooms = 0;
-  document.querySelectorAll("#utility-rooms-list .utility-room-row").forEach((row) => {
-    const roomNo = row.dataset.roomNo;
-    const roomId = row.dataset.roomId;
-    if (!roomNo || row.classList.contains("is-vacant")) {
-      return;
-    }
-
-    let touched = false;
-    if (Object.prototype.hasOwnProperty.call(elecTotals, roomNo)) {
-      const inp = row.querySelector('[data-utility="electricity"]');
-      if (inp) {
-        inp.value = elecTotals[roomNo];
-        touched = true;
-      }
-    }
-    if (Object.prototype.hasOwnProperty.call(waterTotals, roomNo)) {
-      const inp = row.querySelector('[data-utility="water"]');
-      if (inp) {
-        inp.value = waterTotals[roomNo];
-        touched = true;
-      }
-    }
-
-    const roomElecOv = elecOverrides[roomNo] || {};
-    const roomWaterOv = waterOverrides[roomNo] || {};
-    const hasCustom = Object.keys(roomElecOv).length > 0 || Object.keys(roomWaterOv).length > 0;
-    if (hasCustom) {
-      const splitBox = document.getElementById(`custom-split-${roomId}`);
-      splitBox?.classList.remove("is-hidden");
-      row.querySelectorAll(".custom-split-row").forEach((splitRow) => {
-        const bId = splitRow.dataset.boarderId;
-        if (Object.prototype.hasOwnProperty.call(roomElecOv, bId)) {
-          splitRow.querySelector('[data-override="electricity_share"]').value = roomElecOv[bId];
-        }
-        if (Object.prototype.hasOwnProperty.call(roomWaterOv, bId)) {
-          splitRow.querySelector('[data-override="water_share"]').value = roomWaterOv[bId];
-        }
-      });
-    }
-
-    if (touched) {
-      filledRooms += 1;
-    }
-  });
-
-  return filledRooms;
-}
-
 function getFilteredBills() {
   const search = (document.getElementById("filter-search")?.value || "").trim().toLowerCase();
   const floorFilter = document.getElementById("filter-floor")?.value || "ALL";
@@ -378,7 +337,7 @@ function renderLedgerTable() {
           <td data-label="Electricity" class="num-col tabular-nums">${formatInr(bill.electricity_share)}</td>
           <td data-label="Water" class="num-col tabular-nums">${formatInr(bill.water_share)}</td>
           <td data-label="Food" class="num-col">${foodCell}</td>
-          <td data-label="Total" class="num-col tabular-nums"><strong>${formatInr(bill.total_amount)}</strong>${totalSub}</td>
+          <td data-label="Total" class="num-col tabular-nums"><span class="total-amount-pill">${formatInr(bill.total_amount)}</span>${totalSub}</td>
           <td data-label="Status">${statusBadge}</td>
           <td class="actions-cell">
             <div class="row-actions">
@@ -1014,37 +973,6 @@ function bindEvents() {
       await loadRoomsAndBoarders();
       await loadMonthlyLedger(state.selectedMonth);
       resetBoarderForm();
-    } catch (error) {
-      showToast(error.message, "error");
-    }
-  });
-
-  // Smart Paste WhatsApp Modal
-  const pasteModal = document.getElementById("paste-whatsapp-modal");
-  const closePasteModal = () => {
-    pasteModal?.classList.remove("is-open");
-    pasteModal?.setAttribute("aria-hidden", "true");
-  };
-  document.getElementById("open-paste-whatsapp-btn")?.addEventListener("click", () => {
-    pasteModal?.classList.add("is-open");
-    pasteModal?.setAttribute("aria-hidden", "false");
-  });
-  document.getElementById("close-paste-whatsapp-btn")?.addEventListener("click", closePasteModal);
-  pasteModal?.addEventListener("click", (event) => {
-    if (event.target === pasteModal) {
-      closePasteModal();
-    }
-  });
-
-  document.getElementById("paste-whatsapp-form")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const electricText = document.getElementById("paste-electric-input").value;
-    const waterText = document.getElementById("paste-water-input").value;
-    try {
-      const parsed = await parseWhatsAppUtilities(electricText, waterText);
-      const count = applyParsedUtilities(parsed);
-      showToast(`Auto-filled utilities for ${count} occupied room(s)!`, "success");
-      closePasteModal();
     } catch (error) {
       showToast(error.message, "error");
     }

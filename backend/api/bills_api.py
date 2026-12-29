@@ -28,12 +28,14 @@ def _validate_month(month: str | None) -> bool:
 
 
 def _is_bill_overdue(billing_month: str, status: str) -> bool:
-    """Return True if a PENDING bill is past the configured due day of its billing month."""
+    """Return True if a PENDING bill is past BILL_DUE_DAY of the following collection month."""
     if str(status).upper() == "PAID" or not _validate_month(billing_month):
         return False
     year, month = map(int, billing_month.split("-"))
+    next_year = year + 1 if month == 12 else year
+    next_month = 1 if month == 12 else month + 1
     due_day = max(1, min(28, int(Config.BILL_DUE_DAY)))
-    due_date = date(year, month, due_day)
+    due_date = date(next_year, next_month, due_day)
     return date.today() > due_date
 
 

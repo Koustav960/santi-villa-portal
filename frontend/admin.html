@@ -13,8 +13,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=3">
-  <link rel="stylesheet" href="css/depth3d.css?v=3">
+  <link rel="stylesheet" href="css/theme.css?v=4">
+  <link rel="stylesheet" href="css/depth3d.css?v=4">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
   <script type="module" src="js/ui/adminUI.js"></script>
 </head>
@@ -157,11 +157,6 @@
 
           <div id="billing-form-body">
             <form id="generate-bills-form" class="auth-form">
-              <button id="open-paste-whatsapp-btn" type="button" class="btn-3d btn-sky-3d btn-sm-3d btn-block">
-                <i data-lucide="clipboard-paste"></i>
-                <span>Auto-Fill from WhatsApp List</span>
-              </button>
-
               <div class="form-group">
                 <label for="gen-month-input" class="form-label">Billing Month</label>
                 <input id="gen-month-input" type="month" class="form-input" required>
@@ -414,37 +409,6 @@
           </div>
         </form>
       </div>
-    </div>
-  </div>
-
-  <!-- Auto-Fill from WhatsApp Paste Modal -->
-  <div id="paste-whatsapp-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="paste-wa-title">
-    <div class="modal-3d modal-wide">
-      <div class="modal-header">
-        <div>
-          <h2 id="paste-wa-title" class="panel-title">Auto-Fill from WhatsApp Utility Lists</h2>
-          <p class="panel-subtitle">Paste Sagar Da's Electric &amp; Water messages to populate all 27 rooms in 1 second</p>
-        </div>
-        <button id="close-paste-whatsapp-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
-          <i data-lucide="x"></i>
-        </button>
-      </div>
-      <form id="paste-whatsapp-form" class="auth-form">
-        <div class="modal-body-scroll">
-          <div class="form-group">
-            <label for="paste-electric-input" class="form-label">Electric Bill WhatsApp Message</label>
-            <textarea id="paste-electric-input" class="whatsapp-textarea" placeholder="Paste Electric Bill text (e.g. *2* no room - *330*)"></textarea>
-          </div>
-          <div class="form-group">
-            <label for="paste-water-input" class="form-label">Water Bill WhatsApp Message</label>
-            <textarea id="paste-water-input" class="whatsapp-textarea" placeholder="Paste Water Bill text (e.g. *2* no room - *Ankit-50* *Rakesh -50*)"></textarea>
-          </div>
-        </div>
-        <button type="submit" class="btn-3d btn-primary-3d btn-block">
-          <i data-lucide="wand-2"></i>
-          <span>Parse &amp; Fill Room Inputs</span>
-        </button>
-      </form>
     </div>
   </div>
 
