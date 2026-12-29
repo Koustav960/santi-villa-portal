@@ -13,10 +13,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=5">
-  <link rel="stylesheet" href="css/depth3d.css?v=5">
+  <link rel="stylesheet" href="css/theme.css?v=6">
+  <link rel="stylesheet" href="css/depth3d.css?v=6">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
-  <script type="module" src="js/ui/adminUI.js?v=5"></script>
+  <script type="module" src="js/ui/adminUI.js?v=6"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -282,7 +282,7 @@
       <div class="modal-header">
         <div>
           <h2 id="boarders-modal-heading" class="panel-title">Manage Boarders</h2>
-          <p class="panel-subtitle">Add, update room/rent/food/deposit, or deactivate boarders</p>
+          <p class="panel-subtitle">Add, update room/rent/food, or deactivate boarders</p>
         </div>
         <button id="close-boarders-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d" aria-label="Close modal">
           <i data-lucide="x"></i>
@@ -353,25 +353,6 @@
                 class="form-input form-input-sm tabular-nums"
                 placeholder="Base rent"
               >
-            </div>
-          </div>
-
-          <div class="utility-inputs-grid">
-            <div class="form-group">
-              <label for="boarder-deposit-input" class="form-label">Security Deposit (₹)</label>
-              <input
-                id="boarder-deposit-input"
-                type="number"
-                min="0"
-                step="100"
-                value="0"
-                class="form-input form-input-sm tabular-nums"
-              >
-            </div>
-
-            <div class="form-group">
-              <label for="boarder-joining-input" class="form-label">Joining Date</label>
-              <input id="boarder-joining-input" type="date" class="form-input form-input-sm">
             </div>
           </div>
 

@@ -536,8 +536,6 @@ function resetBoarderForm() {
   document.getElementById("boarder-name-input").value = "";
   document.getElementById("boarder-phone-input").value = "";
   document.getElementById("boarder-guardian-input").value = "";
-  document.getElementById("boarder-deposit-input").value = "0";
-  document.getElementById("boarder-joining-input").value = "";
   const pinInput = document.getElementById("boarder-pin-input");
   pinInput.value = "";
   pinInput.required = true;
@@ -567,8 +565,6 @@ function loadBoarderIntoForm(boarderId) {
   document.getElementById("boarder-name-input").value = boarder.name || "";
   document.getElementById("boarder-phone-input").value = boarder.phone || "";
   document.getElementById("boarder-guardian-input").value = boarder.guardian_phone || "";
-  document.getElementById("boarder-deposit-input").value = String(boarder.security_deposit || 0);
-  document.getElementById("boarder-joining-input").value = boarder.joining_date || "";
   const pinInput = document.getElementById("boarder-pin-input");
   pinInput.value = "";
   pinInput.required = false;
@@ -999,8 +995,6 @@ function bindEvents() {
       phone: document.getElementById("boarder-phone-input").value.trim(),
       guardian_phone: document.getElementById("boarder-guardian-input").value.trim(),
       room_id: Number(document.getElementById("boarder-room-select").value),
-      security_deposit: Number(document.getElementById("boarder-deposit-input").value || 0),
-      joining_date: document.getElementById("boarder-joining-input").value || "",
       food_opt_in: document.getElementById("boarder-food-checkbox").checked,
     };
 

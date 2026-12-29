@@ -72,13 +72,9 @@ function renderStudentHeader() {
 
   if (state.boarder) {
     const roomEl = document.getElementById("profile-room");
-    const depEl = document.getElementById("profile-deposit");
     const foodEl = document.getElementById("profile-food");
     if (roomEl) {
       roomEl.textContent = `Room ${state.boarder.room_no} (${state.boarder.floor === "1st Floor" ? "1st Fl" : "GF"})`;
-    }
-    if (depEl) {
-      depEl.textContent = formatInr(state.boarder.security_deposit || 0);
     }
     if (foodEl) {
       foodEl.textContent = state.boarder.food_opt_in ? "Opted In" : "Opted Out";
