@@ -352,11 +352,17 @@ function renderLedgerTable() {
       const totalSub = prevDue > 0 ? `<div class="boarder-cell-sub tabular-nums">+${formatInr(prevDue)} prev due</div>` : "";
       const utrSub = !isPaid && bill.transaction_ref ? `<div class="boarder-cell-sub tabular-nums">UTR: ${escapeHtml(bill.transaction_ref)}</div>` : "";
 
+      const canUndo = isPaid && Boolean(bill.can_undo) && Number(bill.undo_seconds_left || 0) > 0;
       const markPaidBtn = isPaid
-        ? `<button type="button" class="btn-3d btn-secondary-3d btn-xs-3d" data-action="mark-pending" data-bill-id="${bill.id}" title="Undo paid status back to Pending">
-             <i data-lucide="rotate-ccw"></i>
-             <span>Undo Paid</span>
-           </button>`
+        ? canUndo
+          ? `<button type="button" class="btn-3d btn-amber-3d btn-xs-3d" data-action="mark-pending" data-bill-id="${bill.id}" title="Mistaken click? Undo within 15 minutes">
+               <i data-lucide="rotate-ccw"></i>
+               <span>Undo</span>
+             </button>`
+          : `<button type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled title="Locked after 15 minutes">
+               <i data-lucide="check"></i>
+               <span>Paid</span>
+             </button>`
         : `<button type="button" class="btn-3d btn-emerald-3d btn-xs-3d" data-action="mark-paid" data-bill-id="${bill.id}">
              <i data-lucide="banknote"></i>
              <span>${state.enableOnlinePayment ? "Mark Paid" : "Cash Paid"}</span>
@@ -733,7 +739,7 @@ function bindEvents() {
         await loadMonthlyLedger(state.selectedMonth);
       } catch (error) {
         showToast(error.message, "error");
-        undoBtn.disabled = false;
+        await loadMonthlyLedger(state.selectedMonth);
       }
       return;
     }

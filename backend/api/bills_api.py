@@ -60,6 +60,7 @@ def _serialize_bill(bill: dict, portal_url: str | None = None) -> dict:
     """Convert a monthly_bills DB row to JSON-safe types with overdue and WhatsApp fields."""
     paid_at = bill.get("paid_at")
     utr_at = bill.get("utr_submitted_at")
+    can_undo, undo_seconds_left = bill_model.get_undo_status(bill.get("status"), paid_at)
     room_no = str(bill.get("room_no", ""))
     default_floor = "1st Floor" if room_no.isdigit() and int(room_no) >= 12 else "Ground Floor"
 
@@ -80,6 +81,8 @@ def _serialize_bill(bill: dict, portal_url: str | None = None) -> dict:
         "total_amount": float(bill["total_amount"]),
         "status": bill["status"],
         "is_overdue": _is_bill_overdue(bill["billing_month"], bill["status"]),
+        "can_undo": can_undo,
+        "undo_seconds_left": undo_seconds_left,
         "payment_mode": bill["payment_mode"],
         "transaction_ref": bill.get("transaction_ref") or "",
         "utr_submitted_at": utr_at.isoformat() if hasattr(utr_at, "isoformat") else utr_at,

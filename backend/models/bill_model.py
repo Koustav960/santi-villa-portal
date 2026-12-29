@@ -156,6 +156,29 @@ def delete_pending_bills_for_boarder(boarder_id: int) -> int:
         return cursor.rowcount
 
 
+def get_undo_status(status: str, paid_at) -> tuple[bool, int]:
+    """Return (can_undo, seconds_left) allowing Undo only within Config.PAYMENT_UNDO_WINDOW_MINUTES."""
+    if str(status).upper() != "PAID" or paid_at is None:
+        return False, 0
+
+    if isinstance(paid_at, str):
+        try:
+            paid_dt = datetime.fromisoformat(paid_at)
+        except ValueError:
+            return False, 0
+    else:
+        paid_dt = paid_at
+
+    if getattr(paid_dt, "tzinfo", None) is not None:
+        paid_dt = paid_dt.replace(tzinfo=None)
+
+    window_seconds = max(60, int(Config.PAYMENT_UNDO_WINDOW_MINUTES) * 60)
+    elapsed = (datetime.now() - paid_dt).total_seconds()
+    if -5 <= elapsed <= window_seconds:
+        return True, max(0, int(window_seconds - max(0.0, elapsed)))
+    return False, 0
+
+
 def mark_bill_pending(bill_id: int) -> dict | None:
     """Revert a mistakenly settled bill back to PENDING status and clear paid timestamp."""
     query = """

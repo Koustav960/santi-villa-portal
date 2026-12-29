@@ -31,6 +31,7 @@ class Config:
     DEBUG = os.getenv("FLASK_DEBUG", "false").lower() == "true"
 
     BILL_DUE_DAY = int(os.getenv("BILL_DUE_DAY", "7"))
+    PAYMENT_UNDO_WINDOW_MINUTES = int(os.getenv("PAYMENT_UNDO_WINDOW_MINUTES", "15"))
     UPI_ID = os.getenv("UPI_ID", "").strip()
     UPI_PAYEE_NAME = os.getenv("UPI_PAYEE_NAME", "Santi Villa").strip()
 

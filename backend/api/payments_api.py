@@ -19,6 +19,7 @@ def _serialize_bill(bill: dict) -> dict:
     """Convert a monthly_bills DB row into JSON-safe fields."""
     paid_at = bill.get("paid_at")
     utr_at = bill.get("utr_submitted_at")
+    can_undo, undo_seconds_left = bill_model.get_undo_status(bill.get("status"), paid_at)
     return {
         "id": int(bill["id"]),
         "boarder_id": int(bill["boarder_id"]),
@@ -34,6 +35,8 @@ def _serialize_bill(bill: dict) -> dict:
         "previous_due": float(bill.get("previous_due") or 0),
         "total_amount": float(bill["total_amount"]),
         "status": bill["status"],
+        "can_undo": can_undo,
+        "undo_seconds_left": undo_seconds_left,
         "payment_mode": bill["payment_mode"],
         "transaction_ref": bill.get("transaction_ref") or "",
         "utr_submitted_at": utr_at.isoformat() if hasattr(utr_at, "isoformat") else utr_at,
@@ -78,10 +81,25 @@ def mark_bill_paid(bill_id: int):
 @payments_bp.patch("/<int:bill_id>/mark-pending")
 @require_admin
 def revert_bill_to_pending(bill_id: int):
-    """Revert a mistakenly marked PAID bill back to PENDING."""
+    """Revert a mistakenly marked PAID bill back to PENDING only within 15 minutes."""
     existing = bill_model.get_bill_by_id(bill_id)
     if existing is None:
         return jsonify({"error": f"Bill with id={bill_id} not found."}), 404
+
+    if str(existing.get("status", "")).upper() != "PAID":
+        return jsonify({"error": "Only PAID bills can be reverted to PENDING."}), 400
+
+    can_undo, _ = bill_model.get_undo_status(existing.get("status"), existing.get("paid_at"))
+    if not can_undo:
+        mins = int(Config.PAYMENT_UNDO_WINDOW_MINUTES)
+        return (
+            jsonify(
+                {
+                    "error": f"Undo window expired. Payments can only be reverted within {mins} minutes."
+                }
+            ),
+            400,
+        )
 
     updated = bill_model.mark_bill_pending(bill_id)
     return (
