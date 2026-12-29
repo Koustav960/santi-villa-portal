@@ -11,13 +11,13 @@ import {
 import {
   createExpense,
   deleteExpense,
-  deletePendingBill,
   exportMonthlyCsv,
   fetchExpenses,
   fetchGroupSummary,
   fetchMonthlyBills,
   generateMonthlyBills,
   markBillPaid,
+  markBillPending,
 } from "../api/billApi.js";
 import { initIcons, initPwaInstall, initTiltEffects, showToast } from "./effects3d.js";
 
@@ -353,17 +353,14 @@ function renderLedgerTable() {
       const utrSub = !isPaid && bill.transaction_ref ? `<div class="boarder-cell-sub tabular-nums">UTR: ${escapeHtml(bill.transaction_ref)}</div>` : "";
 
       const markPaidBtn = isPaid
-        ? `<button type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled><i data-lucide="check"></i><span>Paid</span></button>`
+        ? `<button type="button" class="btn-3d btn-secondary-3d btn-xs-3d" data-action="mark-pending" data-bill-id="${bill.id}" title="Undo paid status back to Pending">
+             <i data-lucide="rotate-ccw"></i>
+             <span>Undo Paid</span>
+           </button>`
         : `<button type="button" class="btn-3d btn-emerald-3d btn-xs-3d" data-action="mark-paid" data-bill-id="${bill.id}">
              <i data-lucide="banknote"></i>
              <span>${state.enableOnlinePayment ? "Mark Paid" : "Cash Paid"}</span>
            </button>`;
-
-      const deleteBtn = !isPaid
-        ? `<button type="button" class="btn-3d btn-secondary-3d btn-xs-3d" data-action="delete-bill" data-bill-id="${bill.id}" title="Delete pending bill">
-             <i data-lucide="trash-2"></i>
-           </button>`
-        : "";
 
       const whatsappBtn = bill.whatsapp_link
         ? `<a href="${escapeHtml(bill.whatsapp_link)}" target="_blank" rel="noopener noreferrer" class="btn-3d btn-whatsapp-3d btn-xs-3d" title="Send itemized bill via WhatsApp">
@@ -390,7 +387,6 @@ function renderLedgerTable() {
             <div class="row-actions">
               ${markPaidBtn}
               ${whatsappBtn}
-              ${deleteBtn}
             </div>
           </td>
         </tr>
@@ -724,20 +720,20 @@ function bindEvents() {
   });
 
   document.getElementById("ledger-tbody")?.addEventListener("click", async (event) => {
-    const deleteBtn = event.target.closest('[data-action="delete-bill"]');
-    if (deleteBtn) {
-      const billId = Number(deleteBtn.dataset.billId);
-      if (!window.confirm("Delete this unpaid PENDING bill?")) {
+    const undoBtn = event.target.closest('[data-action="mark-pending"]');
+    if (undoBtn) {
+      const billId = Number(undoBtn.dataset.billId);
+      if (!window.confirm("Undo PAID status and mark this bill back to PENDING?")) {
         return;
       }
-      deleteBtn.disabled = true;
+      undoBtn.disabled = true;
       try {
-        await deletePendingBill(billId);
-        showToast("Pending bill removed.", "info");
+        await markBillPending(billId);
+        showToast("Bill reverted to PENDING.", "info");
         await loadMonthlyLedger(state.selectedMonth);
       } catch (error) {
         showToast(error.message, "error");
-        deleteBtn.disabled = false;
+        undoBtn.disabled = false;
       }
       return;
     }

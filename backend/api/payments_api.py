@@ -75,6 +75,26 @@ def mark_bill_paid(bill_id: int):
     )
 
 
+@payments_bp.patch("/<int:bill_id>/mark-pending")
+@require_admin
+def revert_bill_to_pending(bill_id: int):
+    """Revert a mistakenly marked PAID bill back to PENDING."""
+    existing = bill_model.get_bill_by_id(bill_id)
+    if existing is None:
+        return jsonify({"error": f"Bill with id={bill_id} not found."}), 404
+
+    updated = bill_model.mark_bill_pending(bill_id)
+    return (
+        jsonify(
+            {
+                "message": "Bill reverted back to PENDING.",
+                "bill": _serialize_bill(updated),
+            }
+        ),
+        200,
+    )
+
+
 @payments_bp.post("/<int:bill_id>/submit-utr")
 @require_student_or_admin
 def submit_utr_reference(bill_id: int):

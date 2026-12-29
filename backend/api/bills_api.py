@@ -426,19 +426,6 @@ def remove_expense(expense_id: int):
     return jsonify({"message": "Expense deleted."}), 200
 
 
-@bills_bp.delete("/<int:bill_id>")
-@require_admin
-def remove_pending_bill(bill_id: int):
-    """Allow Admin to delete an accidental unpaid PENDING bill (never deletes PAID bills)."""
-    existing = bill_model.get_bill_by_id(bill_id)
-    if existing is None:
-        return jsonify({"error": f"Bill with id={bill_id} not found."}), 404
-    if str(existing.get("status", "")).upper() == "PAID":
-        return jsonify({"error": "Paid bills cannot be deleted."}), 400
-    bill_model.delete_pending_bill(bill_id)
-    return jsonify({"message": "Pending bill deleted."}), 200
-
-
 @bills_bp.get("/student/<int:boarder_id>")
 @require_student_or_admin
 def get_student_bills(boarder_id: int):

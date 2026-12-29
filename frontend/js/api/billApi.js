@@ -94,6 +94,12 @@ export function markBillPaid(billId, paymentMode = "CASH", transactionRef = null
   });
 }
 
+export function markBillPending(billId) {
+  return requestJson(`/payments/${billId}/mark-pending`, {
+    method: "PATCH",
+  });
+}
+
 export function submitBillUtr(billId, transactionRef) {
   return requestJson(`/payments/${billId}/submit-utr`, {
     method: "POST",
@@ -103,12 +109,6 @@ export function submitBillUtr(billId, transactionRef) {
 
 export function fetchStudentBills(boarderId) {
   return requestJson(`/bills/student/${boarderId}`, { method: "GET" });
-}
-
-export function deletePendingBill(billId) {
-  return requestJson(`/bills/${billId}`, {
-    method: "DELETE",
-  });
 }
 
 export function fetchExpenses(month) {
