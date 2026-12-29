@@ -190,7 +190,8 @@ function renderRoomUtilityInputs() {
                 type="number"
                 min="0"
                 step="1"
-                value="0"
+                value=""
+                placeholder="0"
                 class="form-input form-input-sm tabular-nums"
                 data-utility="electricity"
                 ${isVacant ? "disabled" : ""}
@@ -202,7 +203,8 @@ function renderRoomUtilityInputs() {
                 type="number"
                 min="0"
                 step="1"
-                value="0"
+                value=""
+                placeholder="0"
                 class="form-input form-input-sm tabular-nums"
                 data-utility="water"
                 ${isVacant ? "disabled" : ""}

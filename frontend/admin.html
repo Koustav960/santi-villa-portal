@@ -13,8 +13,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css">
-  <link rel="stylesheet" href="css/depth3d.css">
+  <link rel="stylesheet" href="css/theme.css?v=2">
+  <link rel="stylesheet" href="css/depth3d.css?v=2">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
   <script type="module" src="js/ui/adminUI.js"></script>
 </head>
@@ -44,7 +44,7 @@
               <option value="Ground Floor">Ground (1–11)</option>
               <option value="1st Floor">1st Floor (12–27)</option>
             </select>
-            <button id="copy-summary-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d">
+            <button id="copy-summary-btn" type="button" class="btn-3d btn-indigo-3d btn-sm-3d">
               <i data-lucide="copy"></i>
               <span>Copy Group Summary</span>
             </button>
@@ -54,17 +54,17 @@
             </button>
           </div>
 
-          <button id="open-boarders-modal-btn" type="button" class="btn-3d btn-primary-3d btn-sm-3d">
+          <button id="open-boarders-modal-btn" type="button" class="btn-3d btn-sky-3d btn-sm-3d">
             <i data-lucide="users"></i>
             <span>Manage Boarders</span>
           </button>
 
-          <button type="button" class="btn-3d btn-secondary-3d btn-sm-3d" data-install-app>
+          <button type="button" class="btn-3d btn-violet-3d btn-sm-3d" data-install-app>
             <i data-lucide="smartphone"></i>
             <span>Install App</span>
           </button>
 
-          <button id="logout-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d" aria-label="Logout">
+          <button id="logout-btn" type="button" class="btn-3d btn-rose-3d btn-sm-3d" aria-label="Logout">
             <i data-lucide="log-out"></i>
             <span>Logout</span>
           </button>
@@ -75,37 +75,37 @@
     <main class="dashboard-main">
       <!-- 4 Elevated 3D KPI Cards -->
       <section class="kpi-grid rise-in-3d" aria-label="Monthly Financial Summary">
-        <article class="kpi-card kpi-card-3d tilt-3d" data-tilt="subtle">
+        <article class="kpi-card kpi-card-3d kpi-bento-indigo tilt-3d" data-tilt="subtle">
           <div class="kpi-head">
             <span class="kpi-label">Total Due</span>
-            <span class="kpi-icon kpi-icon-teal"><i data-lucide="wallet"></i></span>
+            <span class="kpi-icon"><i data-lucide="wallet"></i></span>
           </div>
           <div id="kpi-total-due" class="kpi-value currency">₹0</div>
           <div class="kpi-meta">Total monthly billed amount</div>
         </article>
 
-        <article class="kpi-card kpi-card-3d tilt-3d" data-tilt="subtle">
+        <article class="kpi-card kpi-card-3d kpi-bento-emerald tilt-3d" data-tilt="subtle">
           <div class="kpi-head">
             <span class="kpi-label">Collected</span>
-            <span class="kpi-icon kpi-icon-emerald"><i data-lucide="check-circle-2"></i></span>
+            <span class="kpi-icon"><i data-lucide="check-circle-2"></i></span>
           </div>
           <div id="kpi-collected" class="kpi-value currency">₹0</div>
           <div class="kpi-meta">Settled collections</div>
         </article>
 
-        <article class="kpi-card kpi-card-3d tilt-3d" data-tilt="subtle">
+        <article class="kpi-card kpi-card-3d kpi-bento-amber tilt-3d" data-tilt="subtle">
           <div class="kpi-head">
             <span class="kpi-label">Pending</span>
-            <span class="kpi-icon kpi-icon-amber"><i data-lucide="clock"></i></span>
+            <span class="kpi-icon"><i data-lucide="clock"></i></span>
           </div>
           <div id="kpi-pending" class="kpi-value currency">₹0</div>
           <div id="kpi-pending-meta" class="kpi-meta">Awaiting boarder payment</div>
         </article>
 
-        <article class="kpi-card kpi-card-3d tilt-3d" data-tilt="subtle">
+        <article class="kpi-card kpi-card-3d kpi-bento-sky tilt-3d" data-tilt="subtle">
           <div class="kpi-head">
             <span class="kpi-label">Food Opt-in</span>
-            <span class="kpi-icon kpi-icon-teal"><i data-lucide="utensils"></i></span>
+            <span class="kpi-icon"><i data-lucide="utensils"></i></span>
           </div>
           <div id="kpi-food-count" class="kpi-value tabular-nums">0</div>
           <div id="kpi-food-meta" class="kpi-meta">Boarders opted into meals</div>
@@ -125,11 +125,11 @@
           </div>
         </div>
         <div class="row-actions">
-          <button id="open-expenses-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d">
+          <button id="open-expenses-modal-btn" type="button" class="btn-3d btn-amber-3d btn-sm-3d">
             <i data-lucide="receipt"></i>
             <span>Manage Expenses</span>
           </button>
-          <button id="export-csv-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d">
+          <button id="export-csv-btn" type="button" class="btn-3d btn-indigo-3d btn-sm-3d">
             <i data-lucide="file-spreadsheet"></i>
             <span>Export CSV</span>
           </button>
@@ -157,7 +157,7 @@
 
           <div id="billing-form-body">
             <form id="generate-bills-form" class="auth-form">
-              <button id="open-paste-whatsapp-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d btn-block">
+              <button id="open-paste-whatsapp-btn" type="button" class="btn-3d btn-sky-3d btn-sm-3d btn-block">
                 <i data-lucide="clipboard-paste"></i>
                 <span>Auto-Fill from WhatsApp List</span>
               </button>
