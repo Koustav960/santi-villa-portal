@@ -164,6 +164,13 @@ def calculate_and_save_room_bills(
     )
     saved_bills: list[dict] = []
     for item in calculated:
+        existing = bill_model.get_bill_by_boarder_and_month(item["boarder_id"], item["billing_month"])
+        if existing is not None and str(existing.get("status", "")).upper() == "PAID":
+            # Never overwrite an already settled PAID bill on room re-calculation.
+            existing["_locked_paid"] = True
+            saved_bills.append(existing)
+            continue
+
         saved = bill_model.upsert_monthly_bill(
             boarder_id=item["boarder_id"],
             billing_month=item["billing_month"],

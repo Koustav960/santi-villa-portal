@@ -208,6 +208,13 @@ function renderRoomUtilityInputs() {
           ? `<button type="button" class="custom-split-toggle" data-toggle-split="${room.id}">Custom Split</button>`
           : "";
 
+      const saveRoomBtn = !isVacant
+        ? `<button type="button" class="btn-3d btn-secondary-3d btn-xs-3d" data-save-room="${room.id}" title="Save only this room">
+             <i data-lucide="save"></i>
+             <span>Save</span>
+           </button>`
+        : "";
+
       const customSplitRows =
         roomBoarders.length > 1
           ? `<div class="custom-split-box is-hidden" id="custom-split-${room.id}">
@@ -234,7 +241,7 @@ function renderRoomUtilityInputs() {
               <span class="boarder-cell-sub"> • ${escapeHtml(room.floor || "Ground Floor")}</span>
             </div>
             <div class="row-actions">
-              ${customSplitBtn}
+              <span class="status-pill is-hidden" data-room-bill-status></span>
               <span class="status-pill ${badgeClass}">${escapeHtml(badgeLabel)}</span>
             </div>
           </div>
@@ -266,6 +273,7 @@ function renderRoomUtilityInputs() {
               >
             </label>
           </div>
+          ${!isVacant ? `<div class="utility-room-footer">${customSplitBtn || "<span></span>"}${saveRoomBtn}</div>` : ""}
           ${customSplitRows}
         </div>
       `;
@@ -273,6 +281,180 @@ function renderRoomUtilityInputs() {
     .join("");
 
   applyUtilityFloorVisibility();
+  syncRoomUtilityInputsFromBills();
+  initIcons();
+}
+
+function syncRoomUtilityInputsFromBills() {
+  const foodRateInput = document.getElementById("food-rate-input");
+  const sampleFoodBill = state.bills.find((b) => b.food_opt_in && Number(b.food_charge || 0) > 0);
+  if (foodRateInput && sampleFoodBill) {
+    foodRateInput.value = String(Number(sampleFoodBill.food_charge));
+  }
+  state.savedFoodRate = foodRateInput ? String(foodRateInput.value) : "3000";
+
+  const rows = document.querySelectorAll("#utility-rooms-list .utility-room-row");
+  rows.forEach((row) => {
+    if (row.classList.contains("is-vacant")) {
+      return;
+    }
+    const roomNo = String(row.dataset.roomNo || "");
+    const roomBills = state.bills.filter((b) => String(b.room_no || "") === roomNo);
+    const elecInput = row.querySelector('[data-utility="electricity"]');
+    const waterInput = row.querySelector('[data-utility="water"]');
+    const statusPill = row.querySelector("[data-room-bill-status]");
+    const saveBtn = row.querySelector("[data-save-room]");
+
+    if (roomBills.length > 0) {
+      const totalElec = Math.round(roomBills.reduce((s, b) => s + Number(b.electricity_share || 0), 0) * 100) / 100;
+      const totalWater = Math.round(roomBills.reduce((s, b) => s + Number(b.water_share || 0), 0) * 100) / 100;
+      const paidCount = roomBills.filter((b) => String(b.status).toUpperCase() === "PAID").length;
+      const allPaid = paidCount === roomBills.length;
+
+      if (elecInput) {
+        elecInput.value = String(totalElec);
+        elecInput.disabled = allPaid;
+      }
+      if (waterInput) {
+        waterInput.value = String(totalWater);
+        waterInput.disabled = allPaid;
+      }
+
+      row.dataset.hasSavedBills = "true";
+      row.dataset.allPaid = allPaid ? "true" : "false";
+      row.dataset.initialElec = String(totalElec);
+      row.dataset.initialWater = String(totalWater);
+      row.classList.toggle("is-paid-locked", allPaid);
+
+      const elecSet = new Set(roomBills.map((b) => Number(b.electricity_share || 0)));
+      const waterSet = new Set(roomBills.map((b) => Number(b.water_share || 0)));
+      const hasCustomElec = roomBills.length > 1 && elecSet.size > 1;
+      const hasCustomWater = roomBills.length > 1 && waterSet.size > 1;
+
+      row.querySelectorAll(".custom-split-row").forEach((splitRow) => {
+        const bId = Number(splitRow.dataset.boarderId);
+        const matchBill = roomBills.find((b) => Number(b.boarder_id) === bId);
+        const isBoarderPaid = matchBill && String(matchBill.status).toUpperCase() === "PAID";
+        const eOverride = splitRow.querySelector('[data-override="electricity_share"]');
+        const wOverride = splitRow.querySelector('[data-override="water_share"]');
+        if (eOverride) {
+          const val = matchBill && hasCustomElec ? String(Number(matchBill.electricity_share || 0)) : "";
+          eOverride.value = val;
+          eOverride.dataset.initialOverride = val;
+          eOverride.disabled = Boolean(allPaid || isBoarderPaid);
+        }
+        if (wOverride) {
+          const val = matchBill && hasCustomWater ? String(Number(matchBill.water_share || 0)) : "";
+          wOverride.value = val;
+          wOverride.dataset.initialOverride = val;
+          wOverride.disabled = Boolean(allPaid || isBoarderPaid);
+        }
+      });
+
+      if (statusPill) {
+        statusPill.classList.remove("is-hidden");
+        if (allPaid) {
+          statusPill.className = "status-pill status-paid";
+          statusPill.textContent = "Paid Locked";
+        } else if (paidCount > 0) {
+          statusPill.className = "status-pill status-pending";
+          statusPill.textContent = `${paidCount}/${roomBills.length} Paid`;
+        } else {
+          statusPill.className = "status-pill badge-teal";
+          statusPill.textContent = "Saved";
+        }
+      }
+      if (saveBtn) {
+        saveBtn.classList.toggle("is-hidden", allPaid);
+        const lbl = saveBtn.querySelector("span");
+        if (lbl) {
+          lbl.textContent = "Update";
+        }
+      }
+    } else {
+      if (elecInput) {
+        elecInput.value = "";
+        elecInput.disabled = false;
+      }
+      if (waterInput) {
+        waterInput.value = "";
+        waterInput.disabled = false;
+      }
+      row.dataset.hasSavedBills = "false";
+      row.dataset.allPaid = "false";
+      row.dataset.initialElec = "";
+      row.dataset.initialWater = "";
+      row.classList.remove("is-paid-locked");
+
+      row.querySelectorAll(".custom-split-row input").forEach((inp) => {
+        inp.value = "";
+        inp.dataset.initialOverride = "";
+        inp.disabled = false;
+      });
+      if (statusPill) {
+        statusPill.className = "status-pill is-hidden";
+        statusPill.textContent = "";
+      }
+      if (saveBtn) {
+        saveBtn.classList.remove("is-hidden");
+        const lbl = saveBtn.querySelector("span");
+        if (lbl) {
+          lbl.textContent = "Save";
+        }
+      }
+    }
+  });
+}
+
+function extractRoomUtilityPayload(row) {
+  const roomId = Number(row.dataset.roomId);
+  const rawElec = row.querySelector('[data-utility="electricity"]')?.value.trim() ?? "";
+  const rawWater = row.querySelector('[data-utility="water"]')?.value.trim() ?? "";
+  const elec = rawElec === "" ? 0 : Number(rawElec);
+  const water = rawWater === "" ? 0 : Number(rawWater);
+
+  const customOverrides = {};
+  let hasOverrideChange = false;
+  let hasAnyOverride = false;
+  row.querySelectorAll(".custom-split-row").forEach((splitRow) => {
+    const bId = splitRow.dataset.boarderId;
+    const eInput = splitRow.querySelector('[data-override="electricity_share"]');
+    const wInput = splitRow.querySelector('[data-override="water_share"]');
+    const eVal = eInput?.value.trim() ?? "";
+    const wVal = wInput?.value.trim() ?? "";
+    const entry = {};
+    if (eVal !== "") {
+      entry.electricity_share = Number(eVal);
+      hasAnyOverride = true;
+    }
+    if (wVal !== "") {
+      entry.water_share = Number(wVal);
+      hasAnyOverride = true;
+    }
+    if (eVal !== (eInput?.dataset.initialOverride ?? "") || wVal !== (wInput?.dataset.initialOverride ?? "")) {
+      hasOverrideChange = true;
+    }
+    if (Object.keys(entry).length > 0) {
+      customOverrides[bId] = entry;
+    }
+  });
+
+  const roomEntry = {
+    room_id: roomId,
+    room_electricity: elec,
+    room_water: water,
+  };
+  if (Object.keys(customOverrides).length > 0) {
+    roomEntry.custom_overrides = customOverrides;
+  }
+
+  return {
+    roomEntry,
+    rawElec,
+    rawWater,
+    hasAnyOverride,
+    hasOverrideChange,
+  };
 }
 
 function getFilteredBills() {
@@ -425,6 +607,7 @@ async function loadMonthlyLedger(month) {
     renderKpis();
     renderLedgerTable();
     renderExpensesList();
+    syncRoomUtilityInputsFromBills();
   } catch (error) {
     showToast(error.message, "error");
   }
@@ -612,7 +795,7 @@ function bindEvents() {
 
   document.getElementById("gen-month-input")?.addEventListener("change", (event) => {
     if (event.target.value) {
-      state.selectedMonth = event.target.value;
+      loadMonthlyLedger(event.target.value);
     }
   });
 
@@ -651,61 +834,84 @@ function bindEvents() {
     applyUtilityFloorVisibility();
   });
 
-  document.getElementById("utility-rooms-list")?.addEventListener("click", (event) => {
+  document.getElementById("utility-rooms-list")?.addEventListener("click", async (event) => {
     const toggleBtn = event.target.closest("[data-toggle-split]");
-    if (!toggleBtn) {
+    if (toggleBtn) {
+      const splitBox = document.getElementById(`custom-split-${toggleBtn.dataset.toggleSplit}`);
+      splitBox?.classList.toggle("is-hidden");
       return;
     }
-    const splitBox = document.getElementById(`custom-split-${toggleBtn.dataset.toggleSplit}`);
-    splitBox?.classList.toggle("is-hidden");
+
+    const saveRoomBtn = event.target.closest("[data-save-room]");
+    if (!saveRoomBtn) {
+      return;
+    }
+    const row = saveRoomBtn.closest(".utility-room-row");
+    if (!row || row.classList.contains("is-vacant") || row.dataset.allPaid === "true") {
+      return;
+    }
+
+    const billingMonth = document.getElementById("gen-month-input")?.value || state.selectedMonth;
+    const foodRate = Number(document.getElementById("food-rate-input")?.value || 0);
+    const { roomEntry } = extractRoomUtilityPayload(row);
+
+    saveRoomBtn.disabled = true;
+    try {
+      const res = await generateMonthlyBills({
+        billing_month: billingMonth,
+        monthly_food_rate: foodRate,
+        rooms: [roomEntry],
+      });
+      showToast(res.message || `Saved Room ${row.dataset.roomNo}.`, "success");
+      await loadMonthlyLedger(billingMonth);
+    } catch (error) {
+      showToast(error.message, "error");
+      saveRoomBtn.disabled = false;
+    }
   });
 
   document.getElementById("generate-bills-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const billingMonth = document.getElementById("gen-month-input")?.value || state.selectedMonth;
-    const foodRate = Number(document.getElementById("food-rate-input")?.value || 0);
+    const foodRateInput = document.getElementById("food-rate-input");
+    const foodRate = Number(foodRateInput?.value || 0);
+    const foodRateChanged = String(foodRateInput?.value ?? "") !== String(state.savedFoodRate ?? "");
     const submitBtn = document.getElementById("generate-bills-btn");
 
+    const monthAlreadyHasBills = state.bills.length > 0;
     const roomRows = document.querySelectorAll("#utility-rooms-list .utility-room-row");
     const roomsPayload = [];
     roomRows.forEach((row) => {
-      if (row.classList.contains("is-vacant")) {
+      if (row.classList.contains("is-vacant") || row.dataset.allPaid === "true") {
         return;
       }
-      const roomId = Number(row.dataset.roomId);
-      const elec = Number(row.querySelector('[data-utility="electricity"]')?.value || 0);
-      const water = Number(row.querySelector('[data-utility="water"]')?.value || 0);
 
-      const customOverrides = {};
-      row.querySelectorAll(".custom-split-row").forEach((splitRow) => {
-        const bId = splitRow.dataset.boarderId;
-        const elecOverride = splitRow.querySelector('[data-override="electricity_share"]')?.value;
-        const waterOverride = splitRow.querySelector('[data-override="water_share"]')?.value;
-        const entry = {};
-        if (elecOverride !== undefined && elecOverride !== "") {
-          entry.electricity_share = Number(elecOverride);
-        }
-        if (waterOverride !== undefined && waterOverride !== "") {
-          entry.water_share = Number(waterOverride);
-        }
-        if (Object.keys(entry).length > 0) {
-          customOverrides[bId] = entry;
-        }
-      });
+      const { roomEntry, rawElec, rawWater, hasAnyOverride, hasOverrideChange } =
+        extractRoomUtilityPayload(row);
 
-      const roomEntry = {
-        room_id: roomId,
-        room_electricity: elec,
-        room_water: water,
-      };
-      if (Object.keys(customOverrides).length > 0) {
-        roomEntry.custom_overrides = customOverrides;
+      if (monthAlreadyHasBills) {
+        if (row.dataset.hasSavedBills === "true") {
+          const elecChanged = rawElec !== (row.dataset.initialElec ?? "");
+          const waterChanged = rawWater !== (row.dataset.initialWater ?? "");
+          if (!elecChanged && !waterChanged && !hasOverrideChange && !foodRateChanged) {
+            return;
+          }
+        } else if (rawElec === "" && rawWater === "" && !hasAnyOverride) {
+          // Leave untouched unbilled rooms out so saving 1 remaining room never fills others with 0.
+          return;
+        }
       }
+
       roomsPayload.push(roomEntry);
     });
 
     if (!roomsPayload.length) {
-      showToast("No occupied rooms available to bill.", "warning");
+      showToast(
+        monthAlreadyHasBills
+          ? "No new or modified unpaid rooms to update (saved & paid bills preserved)."
+          : "No occupied rooms available to bill.",
+        "info"
+      );
       return;
     }
 

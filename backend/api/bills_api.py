@@ -175,12 +175,22 @@ def generate_monthly_bills():
         generated_bills.extend(saved)
 
     portal_url = str(payload.get("portal_url") or Config.PORTAL_URL)
+    locked_paid_count = sum(1 for bill in generated_bills if bill.pop("_locked_paid", False))
+    updated_count = len(generated_bills) - locked_paid_count
+    msg = (
+        f"Saved {updated_count} bill(s) for {billing_month} "
+        f"(kept {locked_paid_count} paid bill(s) locked)."
+        if locked_paid_count > 0
+        else f"Generated {len(generated_bills)} monthly bill(s) for {billing_month}."
+    )
     return (
         jsonify(
             {
-                "message": f"Generated {len(generated_bills)} monthly bill(s) for {billing_month}.",
+                "message": msg,
                 "billing_month": billing_month,
                 "generated_count": len(generated_bills),
+                "updated_count": updated_count,
+                "locked_paid_count": locked_paid_count,
                 "bills": [_serialize_bill(bill, portal_url=portal_url) for bill in generated_bills],
             }
         ),

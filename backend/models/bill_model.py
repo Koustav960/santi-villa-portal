@@ -91,14 +91,14 @@ def upsert_monthly_bill(
         )
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON DUPLICATE KEY UPDATE
-            rent = VALUES(rent),
-            electricity_share = VALUES(electricity_share),
-            water_share = VALUES(water_share),
-            food_charge = VALUES(food_charge),
-            previous_due = VALUES(previous_due),
-            total_amount = VALUES(total_amount),
-            status = VALUES(status),
-            payment_mode = VALUES(payment_mode)
+            rent = IF(status = 'PAID', rent, VALUES(rent)),
+            electricity_share = IF(status = 'PAID', electricity_share, VALUES(electricity_share)),
+            water_share = IF(status = 'PAID', water_share, VALUES(water_share)),
+            food_charge = IF(status = 'PAID', food_charge, VALUES(food_charge)),
+            previous_due = IF(status = 'PAID', previous_due, VALUES(previous_due)),
+            total_amount = IF(status = 'PAID', total_amount, VALUES(total_amount)),
+            status = IF(status = 'PAID', 'PAID', VALUES(status)),
+            payment_mode = IF(status = 'PAID', payment_mode, VALUES(payment_mode))
     """
     with get_db_cursor(commit=True) as cursor:
         cursor.execute(
