@@ -156,6 +156,14 @@ def delete_pending_bills_for_boarder(boarder_id: int) -> int:
         return cursor.rowcount
 
 
+def delete_pending_bill(bill_id: int) -> bool:
+    """Delete a single unpaid PENDING bill by ID (never deletes PAID bills)."""
+    query = "DELETE FROM monthly_bills WHERE id = %s AND status = 'PENDING'"
+    with get_db_cursor(commit=True) as cursor:
+        cursor.execute(query, (bill_id,))
+        return cursor.rowcount > 0
+
+
 def get_bills_by_boarder(boarder_id: int) -> list[dict]:
     """Return all monthly bills for a given boarder ordered from newest month to oldest."""
     query = f"""

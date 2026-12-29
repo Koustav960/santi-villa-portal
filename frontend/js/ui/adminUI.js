@@ -11,6 +11,7 @@ import {
 import {
   createExpense,
   deleteExpense,
+  deletePendingBill,
   exportMonthlyCsv,
   fetchExpenses,
   fetchGroupSummary,
@@ -20,19 +21,59 @@ import {
 } from "../api/billApi.js";
 import { initIcons, initPwaInstall, initTiltEffects, showToast } from "./effects3d.js";
 
-function getDefaultBillingMonth() {
+function getPreviousCompletedDate() {
   const now = new Date();
   let year = now.getFullYear();
-  let month = now.getMonth() + 1;
-  // During the 1st-15th of a month, PG collection is for the previous completed month.
-  if (now.getDate() <= 15) {
+  let month = now.getMonth(); // 0-indexed current month -> subtracting 1 gives previous month
+  if (month === 0) {
+    month = 12;
+    year -= 1;
+  }
+  return { year, month };
+}
+
+function getDefaultBillingMonth() {
+  const { year, month } = getPreviousCompletedDate();
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+
+function getAllowedBillingMonths(count = 12) {
+  let { year, month } = getPreviousCompletedDate();
+  const options = [];
+  for (let i = 0; i < count; i += 1) {
+    const value = `${year}-${String(month).padStart(2, "0")}`;
+    const label = new Date(year, month - 1, 1).toLocaleDateString("en-IN", {
+      month: "long",
+      year: "numeric",
+    });
+    options.push({ value, label });
     month -= 1;
     if (month === 0) {
       month = 12;
       year -= 1;
     }
   }
-  return `${year}-${String(month).padStart(2, "0")}`;
+  return options;
+}
+
+function populateBillingMonthSelects() {
+  const months = getAllowedBillingMonths(12);
+  ["top-month-input", "gen-month-input"].forEach((id) => {
+    const select = document.getElementById(id);
+    if (!select) {
+      return;
+    }
+    select.innerHTML = "";
+    months.forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m.value;
+      opt.textContent = m.label;
+      select.appendChild(opt);
+    });
+    if (months.some((m) => m.value === state.selectedMonth)) {
+      select.value = state.selectedMonth;
+    }
+  });
 }
 
 const state = {
@@ -318,6 +359,12 @@ function renderLedgerTable() {
              <span>${state.enableOnlinePayment ? "Mark Paid" : "Cash Paid"}</span>
            </button>`;
 
+      const deleteBtn = !isPaid
+        ? `<button type="button" class="btn-3d btn-secondary-3d btn-xs-3d" data-action="delete-bill" data-bill-id="${bill.id}" title="Delete pending bill">
+             <i data-lucide="trash-2"></i>
+           </button>`
+        : "";
+
       const whatsappBtn = bill.whatsapp_link
         ? `<a href="${escapeHtml(bill.whatsapp_link)}" target="_blank" rel="noopener noreferrer" class="btn-3d btn-whatsapp-3d btn-xs-3d" title="Send itemized bill via WhatsApp">
              <i data-lucide="message-circle"></i>
@@ -343,6 +390,7 @@ function renderLedgerTable() {
             <div class="row-actions">
               ${markPaidBtn}
               ${whatsappBtn}
+              ${deleteBtn}
             </div>
           </td>
         </tr>
@@ -680,6 +728,24 @@ function bindEvents() {
   });
 
   document.getElementById("ledger-tbody")?.addEventListener("click", async (event) => {
+    const deleteBtn = event.target.closest('[data-action="delete-bill"]');
+    if (deleteBtn) {
+      const billId = Number(deleteBtn.dataset.billId);
+      if (!window.confirm("Delete this unpaid PENDING bill?")) {
+        return;
+      }
+      deleteBtn.disabled = true;
+      try {
+        await deletePendingBill(billId);
+        showToast("Pending bill removed.", "info");
+        await loadMonthlyLedger(state.selectedMonth);
+      } catch (error) {
+        showToast(error.message, "error");
+        deleteBtn.disabled = false;
+      }
+      return;
+    }
+
     const btn = event.target.closest('[data-action="mark-paid"]');
     if (!btn) {
       return;
@@ -1036,15 +1102,7 @@ async function initAdminDashboard() {
   initIcons();
   initTiltEffects();
   initPwaInstall();
-
-  const topMonth = document.getElementById("top-month-input");
-  const genMonth = document.getElementById("gen-month-input");
-  if (topMonth) {
-    topMonth.value = state.selectedMonth;
-  }
-  if (genMonth) {
-    genMonth.value = state.selectedMonth;
-  }
+  populateBillingMonthSelects();
 
   bindEvents();
 

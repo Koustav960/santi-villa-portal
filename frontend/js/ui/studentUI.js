@@ -249,19 +249,26 @@ function bindEvents() {
     window.location.href = "index.html";
   });
 
-  document.getElementById("download-receipt-btn")?.addEventListener("click", () => {
+  const downloadBtn = document.getElementById("download-receipt-btn");
+  downloadBtn?.addEventListener("click", async () => {
     if (!state.currentBill || String(state.currentBill.status).toUpperCase() !== "PAID") {
       showToast("Receipt is available once your bill is marked PAID.", "warning");
       return;
     }
+    downloadBtn.disabled = true;
     try {
-      printBillReceipt(state.currentBill, state.boarder, state.pgName);
+      const filename = await printBillReceipt(state.currentBill, state.boarder, state.pgName);
+      if (filename) {
+        showToast(`Downloaded ${filename}`, "success");
+      }
     } catch (error) {
       showToast(error.message, "error");
+    } finally {
+      downloadBtn.disabled = false;
     }
   });
 
-  document.getElementById("history-bills-list")?.addEventListener("click", (event) => {
+  document.getElementById("history-bills-list")?.addEventListener("click", async (event) => {
     const btn = event.target.closest("[data-print-bill-id]");
     if (!btn) {
       return;
@@ -271,10 +278,16 @@ function bindEvents() {
     if (!targetBill) {
       return;
     }
+    btn.disabled = true;
     try {
-      printBillReceipt(targetBill, state.boarder, state.pgName);
+      const filename = await printBillReceipt(targetBill, state.boarder, state.pgName);
+      if (filename) {
+        showToast(`Downloaded ${filename}`, "success");
+      }
     } catch (error) {
       showToast(error.message, "error");
+    } finally {
+      btn.disabled = false;
     }
   });
 

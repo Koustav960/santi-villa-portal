@@ -105,6 +105,12 @@ export function fetchStudentBills(boarderId) {
   return requestJson(`/bills/student/${boarderId}`, { method: "GET" });
 }
 
+export function deletePendingBill(billId) {
+  return requestJson(`/bills/${billId}`, {
+    method: "DELETE",
+  });
+}
+
 export function fetchExpenses(month) {
   const query = new URLSearchParams({ month }).toString();
   return requestJson(`/bills/expenses?${query}`, { method: "GET" });

@@ -493,7 +493,11 @@ p {
 
 .topbar .month-input {
   color: #FFFFFF;
-  color-scheme: dark;
+}
+
+.topbar .month-input option {
+  color: #0F172A;
+  background: #FFFFFF;
 }
 
 .topbar .copy-floor-select {

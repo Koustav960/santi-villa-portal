@@ -1,7 +1,7 @@
 # Provides Flask REST endpoints for generating, listing, exporting, and summarizing bills.
 # Also exposes WhatsApp text parsing, carry-forward overdue flags, and PG expense tracking.
 import csv
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 import io
 import re
 from flask import Blueprint, Response, g, jsonify, request
@@ -20,6 +20,23 @@ except ImportError:
 bills_bp = Blueprint("bills", __name__, url_prefix="/api/bills")
 
 _MONTH_PATTERN = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _today_ist() -> date:
+    """Return current calendar date in India Standard Time (UTC+05:30)."""
+    return datetime.now(_IST).date()
+
+
+def _previous_completed_month(ref_date: date | None = None) -> str:
+    """Return YYYY-MM for the month strictly before ref_date's running month."""
+    today = ref_date or _today_ist()
+    year = today.year
+    month = today.month - 1
+    if month == 0:
+        month = 12
+        year -= 1
+    return f"{year:04d}-{month:02d}"
 
 
 def _validate_month(month: str | None) -> bool:
@@ -36,7 +53,7 @@ def _is_bill_overdue(billing_month: str, status: str) -> bool:
     next_month = 1 if month == 12 else month + 1
     due_day = max(1, min(28, int(Config.BILL_DUE_DAY)))
     due_date = date(next_year, next_month, due_day)
-    return date.today() > due_date
+    return _today_ist() > due_date
 
 
 def _serialize_bill(bill: dict, portal_url: str | None = None) -> dict:
@@ -90,6 +107,19 @@ def generate_monthly_bills():
 
     if not _validate_month(billing_month):
         return jsonify({"error": "billing_month must be in YYYY-MM format."}), 400
+    max_billable_month = _previous_completed_month()
+    if billing_month > max_billable_month:
+        return (
+            jsonify(
+                {
+                    "error": (
+                        f"Bills can only be added for completed previous months (up to {max_billable_month}). "
+                        "Running or future month bills cannot be generated yet."
+                    )
+                }
+            ),
+            400,
+        )
     if food_rate_raw is None:
         return jsonify({"error": "monthly_food_rate is required."}), 400
 
@@ -396,10 +426,23 @@ def remove_expense(expense_id: int):
     return jsonify({"message": "Expense deleted."}), 200
 
 
+@bills_bp.delete("/<int:bill_id>")
+@require_admin
+def remove_pending_bill(bill_id: int):
+    """Allow Admin to delete an accidental unpaid PENDING bill (never deletes PAID bills)."""
+    existing = bill_model.get_bill_by_id(bill_id)
+    if existing is None:
+        return jsonify({"error": f"Bill with id={bill_id} not found."}), 404
+    if str(existing.get("status", "")).upper() == "PAID":
+        return jsonify({"error": "Paid bills cannot be deleted."}), 400
+    bill_model.delete_pending_bill(bill_id)
+    return jsonify({"message": "Pending bill deleted."}), 200
+
+
 @bills_bp.get("/student/<int:boarder_id>")
 @require_student_or_admin
 def get_student_bills(boarder_id: int):
-    """Return current and past monthly bills for the authenticated boarder (or admin)."""
+    """Return completed previous-month bills for the authenticated boarder (or admin)."""
     claims = getattr(g, "auth_claims", {})
     if claims.get("role") != "admin" and int(claims.get("boarder_id", -1)) != boarder_id:
         return jsonify({"error": "Access denied: you can only view your own bills."}), 403
@@ -408,7 +451,8 @@ def get_student_bills(boarder_id: int):
     if boarder is None:
         return jsonify({"error": f"Boarder with id={boarder_id} not found."}), 404
 
-    bills = bill_model.get_bills_by_boarder(boarder_id)
+    max_visible_month = _previous_completed_month()
+    bills = [b for b in bill_model.get_bills_by_boarder(boarder_id) if str(b.get("billing_month") or "") <= max_visible_month]
     serialized = [_serialize_bill(bill) for bill in bills]
     joining_date = boarder.get("joining_date")
 
