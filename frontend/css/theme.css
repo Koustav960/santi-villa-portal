@@ -621,25 +621,30 @@ p {
   color: #FFFFFF;
 }
 
-.kpi-bento-indigo {
+.kpi-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.kpi-card.kpi-bento-indigo {
   background: linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%);
   border-color: rgba(255, 255, 255, 0.22);
   box-shadow: 0 14px 28px -10px rgba(79, 70, 229, 0.42);
 }
 
-.kpi-bento-emerald {
+.kpi-card.kpi-bento-emerald {
   background: linear-gradient(135deg, #059669 0%, #0F766E 100%);
   border-color: rgba(255, 255, 255, 0.22);
   box-shadow: 0 14px 28px -10px rgba(5, 150, 105, 0.42);
 }
 
-.kpi-bento-amber {
+.kpi-card.kpi-bento-amber {
   background: linear-gradient(135deg, #F59E0B 0%, #EA580C 100%);
   border-color: rgba(255, 255, 255, 0.22);
   box-shadow: 0 14px 28px -10px rgba(234, 88, 12, 0.40);
 }
 
-.kpi-bento-sky {
+.kpi-card.kpi-bento-sky {
   background: linear-gradient(135deg, #0284C7 0%, #06B6D4 100%);
   border-color: rgba(255, 255, 255, 0.22);
   box-shadow: 0 14px 28px -10px rgba(2, 132, 199, 0.40);
