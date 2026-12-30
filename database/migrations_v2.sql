@@ -30,6 +30,8 @@ ALTER TABLE monthly_bills
 ALTER TABLE monthly_bills ADD COLUMN IF NOT EXISTS utr_number VARCHAR(12) NULL;
 ALTER TABLE monthly_bills ADD COLUMN IF NOT EXISTS payment_app VARCHAR(30) NULL;
 ALTER TABLE monthly_bills ADD COLUMN IF NOT EXISTS paid_to_upi_id VARCHAR(100) NULL;
+ALTER TABLE monthly_bills ADD COLUMN IF NOT EXISTS transaction_ref VARCHAR(64) NULL;
+ALTER TABLE monthly_bills ADD COLUMN IF NOT EXISTS utr_submitted_at DATETIME NULL;
 ALTER TABLE monthly_bills ADD COLUMN IF NOT EXISTS paid_at DATETIME NULL;
 
 -- ---------------------------------------------------------------------------

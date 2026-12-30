@@ -101,9 +101,26 @@ def warm_up_pool_async() -> None:
 
     def _warm():
         try:
-            with get_db_cursor() as cursor:
-                cursor.execute("SELECT 1")
-                cursor.fetchone()
+            with get_db_cursor(commit=True) as cursor:
+                cursor.execute(
+                    """
+                    SELECT COLUMN_NAME
+                    FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = %s
+                      AND TABLE_NAME = 'monthly_bills'
+                      AND COLUMN_NAME IN ('transaction_ref', 'utr_submitted_at')
+                    """,
+                    (Config.DB_NAME,),
+                )
+                existing_cols = {str(r["COLUMN_NAME"]) for r in (cursor.fetchall() or [])}
+                if "transaction_ref" not in existing_cols:
+                    cursor.execute(
+                        "ALTER TABLE monthly_bills ADD COLUMN IF NOT EXISTS transaction_ref VARCHAR(64) NULL"
+                    )
+                if "utr_submitted_at" not in existing_cols:
+                    cursor.execute(
+                        "ALTER TABLE monthly_bills ADD COLUMN IF NOT EXISTS utr_submitted_at DATETIME NULL"
+                    )
         except Exception:
             pass
 
