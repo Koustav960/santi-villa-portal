@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r backend/requirements.txt
-    startCommand: gunicorn wsgi:application --bind 0.0.0.0:$PORT --workers 2
+    startCommand: gunicorn wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
     healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
@@ -15,6 +15,16 @@ services:
         value: "true"
       - key: BILL_DUE_DAY
         value: "7"
+      - key: ENABLE_UPI_UTR
+        value: "true"
+      - key: PG_UPI_NAME
+        value: "Santi Villa PG"
+      - key: OWNER_WHATSAPP_NUMBER
+        sync: false
+      - key: PG_UPI_IDS
+        sync: false
+      - key: PG_UPI_ACCOUNT_NAME
+        sync: false
       - key: DB_HOST
         sync: false
       - key: DB_PORT

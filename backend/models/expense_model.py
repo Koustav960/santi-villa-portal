@@ -30,7 +30,7 @@ def get_expense_by_id(expense_id: int) -> dict | None:
         return cursor.fetchone()
 
 
-def get_expenses_by_month(expense_month: str) -> list[dict]:
+def get_expenses_by_month(expense_month: str, cursor=None) -> list[dict]:
     """Return all expenses for a YYYY-MM month ordered newest first."""
     query = """
         SELECT id, expense_month, category, description, amount, created_at
@@ -38,9 +38,12 @@ def get_expenses_by_month(expense_month: str) -> list[dict]:
         WHERE expense_month = %s
         ORDER BY id DESC
     """
-    with get_db_cursor() as cursor:
+    if cursor is not None:
         cursor.execute(query, (expense_month,))
         return cursor.fetchall()
+    with get_db_cursor() as own_cursor:
+        own_cursor.execute(query, (expense_month,))
+        return own_cursor.fetchall()
 
 
 def delete_expense(expense_id: int) -> bool:

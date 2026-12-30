@@ -63,3 +63,15 @@ export function deactivateBoarder(boarderId) {
     method: "DELETE",
   });
 }
+
+export function fetchBoarderSettlement(boarderId, extraDeductions = 0) {
+  const query = new URLSearchParams({ extra_deductions: String(extraDeductions || 0) }).toString();
+  return requestJson(`/boarders/${boarderId}/settlement?${query}`, { method: "GET" });
+}
+
+export function moveoutBoarder(boarderId, payload) {
+  return requestJson(`/boarders/${boarderId}/moveout`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

@@ -3,22 +3,33 @@
 import os
 from pathlib import Path
 import threading
+import time
 import webbrowser
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, abort, g, jsonify, request, send_from_directory
 from flask_cors import CORS
 
 try:
     from config import Config
+    from db import get_db_cursor, warm_up_pool_async
+    from security import require_admin
     from api.auth_api import auth_bp
+    from api.audit_api import audit_bp
     from api.boarders_api import boarders_bp
     from api.bills_api import bills_bp
+    from api.bootstrap_api import bootstrap_bp
     from api.payments_api import payments_bp
+    from api.tickets_api import tickets_bp
 except ImportError:
     from backend.config import Config
+    from backend.db import get_db_cursor, warm_up_pool_async
+    from backend.security import require_admin
     from backend.api.auth_api import auth_bp
+    from backend.api.audit_api import audit_bp
     from backend.api.boarders_api import boarders_bp
     from backend.api.bills_api import bills_bp
+    from backend.api.bootstrap_api import bootstrap_bp
     from backend.api.payments_api import payments_bp
+    from backend.api.tickets_api import tickets_bp
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
@@ -30,9 +41,17 @@ def create_app() -> Flask:
     CORS(flask_app, resources={r"/api/*": {"origins": Config.CORS_ORIGINS}})
 
     flask_app.register_blueprint(auth_bp)
+    flask_app.register_blueprint(audit_bp)
     flask_app.register_blueprint(boarders_bp)
     flask_app.register_blueprint(bills_bp)
+    flask_app.register_blueprint(bootstrap_bp)
     flask_app.register_blueprint(payments_bp)
+    flask_app.register_blueprint(tickets_bp)
+
+    @flask_app.before_request
+    def start_request_timer():
+        g.req_start_ts = time.perf_counter()
+        g.db_time_ms = 0.0
 
     @flask_app.after_request
     def add_security_headers(response):
@@ -42,6 +61,9 @@ def create_app() -> Flask:
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if request.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+            total_ms = (time.perf_counter() - float(getattr(g, "req_start_ts", time.perf_counter()))) * 1000.0
+            db_ms = float(getattr(g, "db_time_ms", 0.0))
+            response.headers["Server-Timing"] = f"db;dur={db_ms:.1f}, total;dur={total_ms:.1f}"
         return response
 
     @flask_app.errorhandler(404)
@@ -64,7 +86,22 @@ def create_app() -> Flask:
 
     @flask_app.get("/api/health")
     def health_check():
+        # Intentionally DB-free so uptime monitors do not burn TiDB Request Units.
         return jsonify({"status": "ok"}), 200
+
+    @flask_app.get("/api/health/db")
+    @require_admin
+    def deep_db_health_check():
+        """Admin-only deep database health probe reporting live round-trip latency."""
+        start = time.perf_counter()
+        try:
+            with get_db_cursor() as cursor:
+                cursor.execute("SELECT 1 AS ok")
+                row = cursor.fetchone()
+            latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
+            return jsonify({"status": "ok", "db": bool(row), "db_latency_ms": latency_ms}), 200
+        except Exception:
+            return jsonify({"status": "error", "error": "Database health check failed."}), 503
 
     @flask_app.get("/api/config")
     def get_config():
@@ -72,7 +109,9 @@ def create_app() -> Flask:
             jsonify(
                 {
                     "PG_NAME": flask_app.config["PG_NAME"],
+                    "APP_VERSION": flask_app.config["APP_VERSION"],
                     "ENABLE_ONLINE_PAYMENT": flask_app.config["ENABLE_ONLINE_PAYMENT"],
+                    "ENABLE_UPI_UTR": flask_app.config["ENABLE_UPI_UTR"],
                     "BILL_DUE_DAY": flask_app.config["BILL_DUE_DAY"],
                     "UPI_ID": flask_app.config["UPI_ID"],
                     "UPI_PAYEE_NAME": flask_app.config["UPI_PAYEE_NAME"],
@@ -95,6 +134,7 @@ def create_app() -> Flask:
             abort(404)
         return send_from_directory(FRONTEND_DIR, asset_path)
 
+    warm_up_pool_async()
     return flask_app
 
 

@@ -49,9 +49,23 @@ export function parseWhatsAppUtilities(electricText, waterText) {
   });
 }
 
-export function fetchMonthlyBills(month) {
-  const query = new URLSearchParams({ month }).toString();
-  return requestJson(`/bills?${query}`, { method: "GET" });
+export function fetchMonthlyBills(
+  month,
+  { page = 1, limit = 20, status = "ALL", floor = "ALL", room = "ALL", food = "ALL", search = "" } = {}
+) {
+  const params = new URLSearchParams({
+    month,
+    page: String(page),
+    limit: String(limit),
+    status: status || "ALL",
+    floor: floor || "ALL",
+    room: room || "ALL",
+    food: food || "ALL",
+  });
+  if (search) {
+    params.set("search", search);
+  }
+  return requestJson(`/bills?${params.toString()}`, { method: "GET" });
 }
 
 export function fetchGroupSummary(month, floor = "ALL", compact = false) {
@@ -59,10 +73,22 @@ export function fetchGroupSummary(month, floor = "ALL", compact = false) {
   return requestJson(`/bills/group-summary?${query}`, { method: "GET" });
 }
 
-export async function exportMonthlyCsv(month) {
+export async function exportMonthlyCsv(
+  month,
+  { status = "ALL", floor = "ALL", room = "ALL", food = "ALL", search = "" } = {}
+) {
   const token = window.sessionStorage.getItem("sv_token");
-  const query = new URLSearchParams({ month }).toString();
-  const response = await fetch(`${API_BASE_URL}/bills/export?${query}`, {
+  const params = new URLSearchParams({
+    month,
+    status: status || "ALL",
+    floor: floor || "ALL",
+    room: room || "ALL",
+    food: food || "ALL",
+  });
+  if (search) {
+    params.set("search", search);
+  }
+  const response = await fetch(`${API_BASE_URL}/bills/export?${params.toString()}`, {
     method: "GET",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
@@ -87,10 +113,44 @@ export async function exportMonthlyCsv(month) {
   URL.revokeObjectURL(url);
 }
 
-export function markBillPaid(billId, paymentMode = "CASH", transactionRef = null) {
+export function fetchPaymentsConfig() {
+  return requestJson("/payments/config", { method: "GET" });
+}
+
+export function submitStudentUpiUtr(payload) {
+  return requestJson("/payments/upi-submit", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchPendingUpiPayments({ page = 1, limit = 20 } = {}) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  return requestJson(`/payments/pending?${params.toString()}`, { method: "GET" });
+}
+
+export function approveUpiPayment(paymentId, adminNote = "") {
+  return requestJson(`/payments/${paymentId}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ admin_note: adminNote }),
+  });
+}
+
+export function rejectUpiPayment(paymentId, adminNote) {
+  return requestJson(`/payments/${paymentId}/reject`, {
+    method: "POST",
+    body: JSON.stringify({ admin_note: adminNote }),
+  });
+}
+
+export function markBillPaid(billId, payloadOrMode = "CASH", transactionRef = null) {
+  const bodyPayload =
+    typeof payloadOrMode === "object" && payloadOrMode !== null
+      ? payloadOrMode
+      : { payment_mode: payloadOrMode, transaction_ref: transactionRef };
   return requestJson(`/payments/${billId}/mark-paid`, {
     method: "PATCH",
-    body: JSON.stringify({ payment_mode: paymentMode, transaction_ref: transactionRef }),
+    body: JSON.stringify(bodyPayload),
   });
 }
 
@@ -107,8 +167,59 @@ export function submitBillUtr(billId, transactionRef) {
   });
 }
 
-export function fetchStudentBills(boarderId) {
-  return requestJson(`/bills/student/${boarderId}`, { method: "GET" });
+export function fetchStudentBills(
+  boarderId,
+  { page = 1, limit = 10, status = "ALL", search = "" } = {}
+) {
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(limit),
+    status: status || "ALL",
+  });
+  if (search) {
+    params.set("search", search);
+  }
+  return requestJson(`/bills/student/${boarderId}?${params.toString()}`, { method: "GET" });
+}
+
+export function fetchAdminBootstrap(
+  month,
+  { page = 1, limit = 20, status = "ALL", floor = "ALL", room = "ALL", food = "ALL", search = "" } = {}
+) {
+  const params = new URLSearchParams({
+    month: month || "",
+    page: String(page),
+    limit: String(limit),
+    status: status || "ALL",
+    floor: floor || "ALL",
+    room: room || "ALL",
+    food: food || "ALL",
+  });
+  if (search) {
+    params.set("search", search);
+  }
+  return requestJson(`/admin/bootstrap?${params.toString()}`, { method: "GET" });
+}
+
+export function fetchStudentBootstrap({
+  page = 1,
+  limit = 10,
+  status = "ALL",
+  search = "",
+  ticket_page = 1,
+  ticket_status = "ALL",
+} = {}) {
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(limit),
+    status: status || "ALL",
+    ticket_page: String(ticket_page),
+    ticket_status: ticket_status || "ALL",
+  });
+  if (search) {
+    params.set("search", search);
+  }
+  return requestJson(`/student/bootstrap?${params.toString()}`, { method: "GET" });
 }
 
 export function fetchExpenses(month) {

@@ -301,3 +301,41 @@ def _assign_person_override(
         if needle in b_name or b_name.startswith(needle):
             custom_overrides.setdefault(room_no, {})[str(b["id"])] = amount
             break
+
+
+def generate_upi_proof_whatsapp_url(
+    boarder_name: str,
+    room_no: str,
+    billing_month: str,
+    amount: float,
+    payment_app: str,
+    utr_number: str,
+    paid_to_upi_id: str = "",
+) -> str:
+    """Build a 1-tap wa.me link to Owner WhatsApp with full UPI UTR verification details."""
+    raw_digits = re.sub(r"\D", "", str(Config.OWNER_WHATSAPP_NUMBER or ""))
+    if len(raw_digits) == 10:
+        owner_phone = f"91{raw_digits}"
+    elif len(raw_digits) >= 11:
+        owner_phone = raw_digits
+    else:
+        return ""
+
+    month_label = _format_month_name(billing_month)
+    pg_title = Config.PG_UPI_NAME or Config.PG_NAME or "Santi Villa PG"
+    lines = [
+        f"*{pg_title} — UPI Payment Verification*",
+        f"Name: *{boarder_name}*",
+        f"Room: *Room {room_no}*",
+        f"Month: *{month_label}* ({billing_month})",
+        f"Amount: *{_format_amount(amount)}*",
+        f"App: *{payment_app}*",
+    ]
+    if paid_to_upi_id:
+        lines.append(f"Paid To UPI: {paid_to_upi_id}")
+    lines.append(f"12-Digit UTR: *{utr_number}*")
+    lines.append("Please find my payment screenshot attached below.")
+
+    encoded = quote("\n".join(lines), safe="")
+    return f"https://wa.me/{owner_phone}?text={encoded}"
+

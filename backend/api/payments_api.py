@@ -1,18 +1,26 @@
-# Provides Flask REST endpoints for recording cash payments and student UPI UTR submissions.
-# Enforces CASH mode when ENABLE_ONLINE_PAYMENT is False with an extensible UPI verification flow.
+# Provides Cash-first + optional UPI 12-digit UTR verification and Admin settlement REST APIs.
+# Uses FOR UPDATE locks, active_utr uniqueness, 15-min Undo, and atomic audit_logs entries.
+import math
 import re
 from flask import Blueprint, g, jsonify, request
+import mysql.connector
 
 try:
     from config import Config
-    from models import bill_model
+    from db import get_db_transaction
+    from models import audit_model, bill_model, payment_model
     from security import require_admin, require_student_or_admin
+    from services import whatsapp_helper
 except ImportError:
     from backend.config import Config
-    from backend.models import bill_model
+    from backend.db import get_db_transaction
+    from backend.models import audit_model, bill_model, payment_model
     from backend.security import require_admin, require_student_or_admin
+    from backend.services import whatsapp_helper
 
 payments_bp = Blueprint("payments", __name__, url_prefix="/api/payments")
+
+_UTR_12_RE = re.compile(r"^\d{12}$")
 
 
 def _serialize_bill(bill: dict) -> dict:
@@ -38,39 +46,483 @@ def _serialize_bill(bill: dict) -> dict:
         "can_undo": can_undo,
         "undo_seconds_left": undo_seconds_left,
         "payment_mode": bill["payment_mode"],
-        "transaction_ref": bill.get("transaction_ref") or "",
+        "utr_number": bill.get("utr_number") or "",
+        "payment_app": bill.get("payment_app") or "",
+        "paid_to_upi_id": bill.get("paid_to_upi_id") or "",
+        "transaction_ref": bill.get("transaction_ref") or bill.get("utr_number") or "",
         "utr_submitted_at": utr_at.isoformat() if hasattr(utr_at, "isoformat") else utr_at,
         "paid_at": paid_at.isoformat() if hasattr(paid_at, "isoformat") else paid_at,
     }
 
 
-@payments_bp.patch("/<int:bill_id>/mark-paid")
-@require_admin
-def mark_bill_paid(bill_id: int):
-    """Mark a monthly bill as PAID, enforcing CASH while online payment is disabled."""
-    existing = bill_model.get_bill_by_id(bill_id)
-    if existing is None:
-        return jsonify({"error": f"Bill with id={bill_id} not found."}), 404
+def _serialize_payment(row: dict) -> dict:
+    """Convert a payments DB row joined with boarder/room/bill into JSON-safe fields."""
+    created_at = row.get("created_at")
+    verified_at = row.get("verified_at")
+    return {
+        "id": int(row["id"]),
+        "bill_id": int(row["bill_id"]),
+        "boarder_id": int(row["boarder_id"]),
+        "boarder_name": row.get("boarder_name"),
+        "boarder_phone": row.get("boarder_phone"),
+        "room_no": str(row.get("room_no", "")),
+        "floor": str(row.get("floor") or "Ground Floor"),
+        "billing_month": row.get("billing_month"),
+        "bill_status": row.get("bill_status"),
+        "method": row["method"],
+        "amount": float(row["amount"]),
+        "utr_number": row.get("utr_number") or "",
+        "payment_app": row.get("payment_app") or "",
+        "paid_to_upi_id": row.get("paid_to_upi_id") or "",
+        "status": row["status"],
+        "student_note": row.get("student_note") or "",
+        "admin_note": row.get("admin_note") or "",
+        "verified_by": row.get("verified_by") or "",
+        "verified_at": verified_at.isoformat() if hasattr(verified_at, "isoformat") else verified_at,
+        "created_at": created_at.isoformat() if hasattr(created_at, "isoformat") else created_at,
+    }
 
-    payload = request.get_json(silent=True) or {}
-    requested_mode = str(payload.get("payment_mode") or Config.DEFAULT_PAYMENT_MODE).strip().upper()
-    tx_ref = str(payload.get("transaction_ref") or "").strip() or None
 
-    if not Config.ENABLE_ONLINE_PAYMENT:
-        resolved_mode = Config.DEFAULT_PAYMENT_MODE
-    elif requested_mode == "UPI":
-        resolved_mode = "UPI"
-    elif requested_mode == "CASH":
-        resolved_mode = "CASH"
-    else:
-        return jsonify({"error": f"Unsupported payment_mode '{requested_mode}'."}), 400
+def _payment_snapshot(bill: dict) -> dict:
+    """Build a compact audit snapshot for bill payment state changes."""
+    paid_at = bill.get("paid_at")
+    return {
+        "billing_month": bill.get("billing_month"),
+        "boarder_id": int(bill["boarder_id"]),
+        "total_amount": float(bill.get("total_amount") or 0),
+        "status": bill.get("status"),
+        "payment_mode": bill.get("payment_mode"),
+        "utr_number": bill.get("utr_number") or "",
+        "payment_app": bill.get("payment_app") or "",
+        "paid_at": paid_at.isoformat() if hasattr(paid_at, "isoformat") else paid_at,
+    }
 
-    updated = bill_model.mark_bill_paid(bill_id, payment_mode=resolved_mode, transaction_ref=tx_ref)
+
+def _validate_utr_fields(payload: dict, require_upi_fields: bool) -> tuple[str | None, str | None, str | None, str | None]:
+    """Validate 12-digit numeric UTR, payment app allowlist, and paid_to_upi_id allowlist."""
+    raw_utr = re.sub(r"\s+", "", str(payload.get("utr_number") or payload.get("transaction_ref") or ""))
+    raw_app = str(payload.get("payment_app") or "").strip()
+    raw_upi = str(payload.get("paid_to_upi_id") or "").strip()
+
+    if not require_upi_fields and not raw_utr:
+        return None, None, None, None
+
+    if not _UTR_12_RE.fullmatch(raw_utr):
+        return None, None, None, "UTR number must be exact 12 digits (0–9 only)."
+
+    if raw_app not in payment_model.SUPPORTED_PAYMENT_APPS:
+        return (
+            None,
+            None,
+            None,
+            f"payment_app must be one of {payment_model.SUPPORTED_PAYMENT_APPS}.",
+        )
+
+    if raw_upi and Config.PG_UPI_IDS and raw_upi not in Config.PG_UPI_IDS:
+        return None, None, None, "Selected paid_to_upi_id is not in configured PG UPI handles."
+
+    return raw_utr, raw_app, (raw_upi or None), None
+
+
+@payments_bp.get("/config")
+@require_student_or_admin
+def get_payments_config():
+    """Return environment-configured Cash/UPI UTR preferences without exposing secrets."""
     return (
         jsonify(
             {
-                "message": f"Bill marked as PAID via {resolved_mode}.",
-                "online_payment_enabled": bool(Config.ENABLE_ONLINE_PAYMENT),
+                "enable_upi_utr": bool(Config.ENABLE_UPI_UTR),
+                "upi_ids": list(Config.PG_UPI_IDS),
+                "upi_name": Config.PG_UPI_NAME,
+                "upi_account_name": Config.PG_UPI_ACCOUNT_NAME,
+                "owner_whatsapp_configured": bool(re.sub(r"\D", "", Config.OWNER_WHATSAPP_NUMBER or "")),
+            }
+        ),
+        200,
+    )
+
+
+@payments_bp.post("/upi-submit")
+@require_student_or_admin
+def submit_student_upi_utr():
+    """Allow an authenticated student to submit a 12-digit UPI UTR for Admin verification."""
+    if not Config.ENABLE_UPI_UTR:
+        return jsonify({"error": "UPI UTR submission is currently disabled. Please pay via Cash."}), 403
+
+    payload = request.get_json(silent=True) or {}
+    bill_id_raw = payload.get("bill_id")
+    try:
+        bill_id = int(bill_id_raw)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Valid bill_id is required."}), 400
+
+    utr_number, payment_app, paid_to_upi_id, err_msg = _validate_utr_fields(payload, require_upi_fields=True)
+    if err_msg:
+        return jsonify({"error": err_msg}), 400
+
+    student_note = str(payload.get("student_note") or "").strip()[:255] or None
+    claims = getattr(g, "auth_claims", {})
+
+    try:
+        with get_db_transaction() as cursor:
+            existing_bill = bill_model.get_bill_by_id(bill_id, cursor=cursor, for_update=True)
+            if existing_bill is None:
+                return jsonify({"error": f"Bill with id={bill_id} not found."}), 404
+
+            if claims.get("role") != "admin" and int(claims.get("boarder_id", -1)) != int(existing_bill["boarder_id"]):
+                return jsonify({"error": "Access denied: you can only submit UTR for your own bill."}), 403
+
+            bill_status = str(existing_bill.get("status", "")).upper()
+            if bill_status not in ("PENDING", "UNPAID"):
+                return (
+                    jsonify(
+                        {
+                            "error": f"Cannot submit UTR because bill is currently {bill_status}.",
+                            "bill": _serialize_bill(existing_bill),
+                        }
+                    ),
+                    409,
+                )
+
+            db_amount = float(existing_bill["total_amount"])
+            created_payment = payment_model.create_upi_utr_payment(
+                bill_id=bill_id,
+                boarder_id=int(existing_bill["boarder_id"]),
+                amount=db_amount,
+                utr_number=utr_number,
+                payment_app=payment_app,
+                paid_to_upi_id=paid_to_upi_id,
+                student_note=student_note,
+                cursor=cursor,
+            )
+            updated_bill = bill_model.set_bill_pending_verification(
+                bill_id=bill_id,
+                utr_number=utr_number,
+                payment_app=payment_app,
+                paid_to_upi_id=paid_to_upi_id,
+                cursor=cursor,
+            )
+            actor_id = (
+                str(claims.get("username") or "admin")
+                if claims.get("role") == "admin"
+                else str(existing_bill.get("boarder_id"))
+            )
+            actor_role = "ADMIN" if claims.get("role") == "admin" else "STUDENT"
+            audit_model.log_audit_event(
+                actor_role=actor_role,
+                actor_id=actor_id,
+                action="UPI_UTR_SUBMITTED",
+                target_table="payments",
+                target_id=int(created_payment["id"]),
+                old_value={"bill_id": bill_id, "bill_status": bill_status},
+                new_value={
+                    "bill_id": bill_id,
+                    "amount": db_amount,
+                    "utr_number": utr_number,
+                    "payment_app": payment_app,
+                    "paid_to_upi_id": paid_to_upi_id or "",
+                    "status": "PENDING_VERIFICATION",
+                },
+                cursor=cursor,
+            )
+    except mysql.connector.IntegrityError as exc:
+        if getattr(exc, "errno", None) == 1062:
+            return jsonify({"error": "Ei 12-digit UTR agei submit/verify kora hoyeche."}), 409
+        return jsonify({"error": "Database conflict while saving UPI UTR."}), 409
+
+    whatsapp_url = whatsapp_helper.generate_upi_proof_whatsapp_url(
+        boarder_name=existing_bill.get("boarder_name") or "Boarder",
+        room_no=str(existing_bill.get("room_no") or "-"),
+        billing_month=str(existing_bill.get("billing_month") or ""),
+        amount=float(existing_bill["total_amount"]),
+        payment_app=payment_app,
+        utr_number=utr_number,
+        paid_to_upi_id=paid_to_upi_id or "",
+    )
+
+    return (
+        jsonify(
+            {
+                "message": "12-digit UTR submitted for Admin verification.",
+                "payment": _serialize_payment(created_payment),
+                "bill": _serialize_bill(updated_bill),
+                "whatsapp_url": whatsapp_url,
+            }
+        ),
+        201,
+    )
+
+
+@payments_bp.get("/pending")
+@require_admin
+def list_pending_upi_payments():
+    """Return paginated PENDING_VERIFICATION UPI UTR submissions for Admin approval."""
+    try:
+        page = max(1, int(request.args.get("page", 1)))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        limit = max(1, min(100, int(request.args.get("limit", 20))))
+    except (TypeError, ValueError):
+        limit = 20
+
+    rows, total = payment_model.query_pending_upi_payments(page=page, limit=limit)
+    total_pages = max(1, math.ceil(total / limit)) if total > 0 else 1
+
+    return (
+        jsonify(
+            {
+                "items": [_serialize_payment(r) for r in rows],
+                "total": total,
+                "pending_count": total,
+                "page": page,
+                "limit": limit,
+                "total_pages": total_pages,
+            }
+        ),
+        200,
+    )
+
+
+@payments_bp.post("/<int:payment_id>/approve")
+@require_admin
+def approve_upi_payment(payment_id: int):
+    """Approve a PENDING_VERIFICATION UPI UTR submission and mark the bill PAID."""
+    payload = request.get_json(silent=True) or {}
+    admin_note = str(payload.get("admin_note") or "").strip()[:255] or None
+    claims = getattr(g, "auth_claims", {})
+    actor_id = str(claims.get("username") or "admin")
+
+    with get_db_transaction() as cursor:
+        existing_payment = payment_model.get_payment_by_id(payment_id, cursor=cursor, for_update=True)
+        if existing_payment is None:
+            return jsonify({"error": f"Payment with id={payment_id} not found."}), 404
+
+        if str(existing_payment.get("status", "")).upper() != "PENDING_VERIFICATION":
+            return (
+                jsonify(
+                    {
+                        "error": f"Payment is already {existing_payment.get('status')}.",
+                        "payment": _serialize_payment(existing_payment),
+                    }
+                ),
+                409,
+            )
+
+        bill_id = int(existing_payment["bill_id"])
+        existing_bill = bill_model.get_bill_by_id(bill_id, cursor=cursor, for_update=True)
+        if existing_bill is None:
+            return jsonify({"error": f"Linked bill with id={bill_id} not found."}), 404
+
+        approved_payment = payment_model.approve_payment(
+            payment_id=payment_id,
+            verified_by=actor_id,
+            admin_note=admin_note,
+            cursor=cursor,
+        )
+        updated_bill = bill_model.mark_bill_paid(
+            bill_id=bill_id,
+            payment_mode="UPI_UTR",
+            utr_number=existing_payment.get("utr_number"),
+            payment_app=existing_payment.get("payment_app"),
+            paid_to_upi_id=existing_payment.get("paid_to_upi_id"),
+            transaction_ref=existing_payment.get("utr_number"),
+            cursor=cursor,
+        )
+        audit_model.log_audit_event(
+            actor_role="ADMIN",
+            actor_id=actor_id,
+            action="UPI_APPROVED",
+            target_table="monthly_bills",
+            target_id=bill_id,
+            old_value=_payment_snapshot(existing_bill),
+            new_value=_payment_snapshot(updated_bill),
+            cursor=cursor,
+        )
+
+    return (
+        jsonify(
+            {
+                "message": "UPI UTR verified and bill marked PAID.",
+                "payment": _serialize_payment(approved_payment),
+                "bill": _serialize_bill(updated_bill),
+            }
+        ),
+        200,
+    )
+
+
+@payments_bp.post("/<int:payment_id>/reject")
+@require_admin
+def reject_upi_payment(payment_id: int):
+    """Reject a PENDING_VERIFICATION UPI UTR with reason, freeing active_utr for resubmission."""
+    payload = request.get_json(silent=True) or {}
+    admin_note = str(payload.get("admin_note") or "").strip()[:255]
+    if not admin_note:
+        return jsonify({"error": "Rejection reason (admin_note) is required."}), 400
+
+    claims = getattr(g, "auth_claims", {})
+    actor_id = str(claims.get("username") or "admin")
+
+    with get_db_transaction() as cursor:
+        existing_payment = payment_model.get_payment_by_id(payment_id, cursor=cursor, for_update=True)
+        if existing_payment is None:
+            return jsonify({"error": f"Payment with id={payment_id} not found."}), 404
+
+        if str(existing_payment.get("status", "")).upper() != "PENDING_VERIFICATION":
+            return (
+                jsonify(
+                    {
+                        "error": f"Payment is already {existing_payment.get('status')}.",
+                        "payment": _serialize_payment(existing_payment),
+                    }
+                ),
+                409,
+            )
+
+        bill_id = int(existing_payment["bill_id"])
+        existing_bill = bill_model.get_bill_by_id(bill_id, cursor=cursor, for_update=True)
+        if existing_bill is None:
+            return jsonify({"error": f"Linked bill with id={bill_id} not found."}), 404
+
+        rejected_payment = payment_model.reject_payment(
+            payment_id=payment_id,
+            verified_by=actor_id,
+            admin_note=admin_note,
+            cursor=cursor,
+        )
+        reverted_bill = bill_model.mark_bill_pending(
+            bill_id=bill_id,
+            target_status="PENDING",
+            clear_upi_fields=True,
+            cursor=cursor,
+        )
+        audit_model.log_audit_event(
+            actor_role="ADMIN",
+            actor_id=actor_id,
+            action="UPI_REJECTED",
+            target_table="payments",
+            target_id=payment_id,
+            old_value={
+                "bill_id": bill_id,
+                "utr_number": existing_payment.get("utr_number"),
+                "status": "PENDING_VERIFICATION",
+            },
+            new_value={
+                "bill_id": bill_id,
+                "status": "REJECTED",
+                "admin_note": admin_note,
+            },
+            cursor=cursor,
+        )
+
+    return (
+        jsonify(
+            {
+                "message": "UPI UTR rejected; bill reverted to unpaid so student can resubmit.",
+                "payment": _serialize_payment(rejected_payment),
+                "bill": _serialize_bill(reverted_bill),
+            }
+        ),
+        200,
+    )
+
+
+@payments_bp.patch("/<int:bill_id>/mark-paid")
+@require_admin
+def mark_bill_paid(bill_id: int):
+    """Admin direct settlement: Cash default, or optional UPI_UTR with 12-digit UTR check."""
+    payload = request.get_json(silent=True) or {}
+    requested_mode = str(payload.get("payment_mode") or Config.DEFAULT_PAYMENT_MODE).strip().upper()
+    if requested_mode == "UPI":
+        requested_mode = "UPI_UTR"
+
+    if requested_mode not in ("CASH", "UPI_UTR"):
+        return jsonify({"error": f"Unsupported payment_mode '{requested_mode}'. Use CASH or UPI_UTR."}), 400
+
+    utr_number = None
+    payment_app = None
+    paid_to_upi_id = None
+    if requested_mode == "UPI_UTR":
+        if not Config.ENABLE_UPI_UTR:
+            return jsonify({"error": "UPI UTR mode is currently disabled."}), 403
+        utr_number, payment_app, paid_to_upi_id, err_msg = _validate_utr_fields(payload, require_upi_fields=True)
+        if err_msg:
+            return jsonify({"error": err_msg}), 400
+
+    claims = getattr(g, "auth_claims", {})
+    actor_id = str(claims.get("username") or "admin")
+
+    try:
+        with get_db_transaction() as cursor:
+            existing = bill_model.get_bill_by_id(bill_id, cursor=cursor, for_update=True)
+            if existing is None:
+                return jsonify({"error": f"Bill with id={bill_id} not found."}), 404
+
+            if str(existing.get("status", "")).upper() == "PAID":
+                return (
+                    jsonify(
+                        {
+                            "error": "This bill is already marked PAID.",
+                            "bill": _serialize_bill(existing),
+                        }
+                    ),
+                    409,
+                )
+
+            # Cancel any dangling PENDING_VERIFICATION row if settling manually via Cash/UPI
+            pending_utr_row = payment_model.get_latest_payment_for_bill(
+                bill_id, status="PENDING_VERIFICATION", cursor=cursor, for_update=True
+            )
+            if pending_utr_row is not None:
+                payment_model.reject_payment(
+                    int(pending_utr_row["id"]),
+                    verified_by=actor_id,
+                    admin_note=f"Superseded by Admin direct {requested_mode} settlement",
+                    cursor=cursor,
+                )
+
+            payment_model.create_admin_direct_payment(
+                bill_id=bill_id,
+                boarder_id=int(existing["boarder_id"]),
+                method=requested_mode,
+                amount=float(existing["total_amount"]),
+                utr_number=utr_number,
+                payment_app=payment_app,
+                paid_to_upi_id=paid_to_upi_id,
+                verified_by=actor_id,
+                admin_note="[ADMIN_DIRECT]",
+                cursor=cursor,
+            )
+            updated = bill_model.mark_bill_paid(
+                bill_id=bill_id,
+                payment_mode=requested_mode,
+                utr_number=utr_number,
+                payment_app=payment_app,
+                paid_to_upi_id=paid_to_upi_id,
+                transaction_ref=utr_number,
+                cursor=cursor,
+            )
+            audit_action = "CASH_PAID" if requested_mode == "CASH" else "UPI_APPROVED"
+            audit_model.log_audit_event(
+                actor_role="ADMIN",
+                actor_id=actor_id,
+                action=audit_action,
+                target_table="monthly_bills",
+                target_id=bill_id,
+                old_value=_payment_snapshot(existing),
+                new_value=_payment_snapshot(updated),
+                cursor=cursor,
+            )
+    except mysql.connector.IntegrityError as exc:
+        if getattr(exc, "errno", None) == 1062:
+            return jsonify({"error": "Ei 12-digit UTR agei submit/verify kora hoyeche."}), 409
+        return jsonify({"error": "Database conflict while marking bill paid."}), 409
+
+    return (
+        jsonify(
+            {
+                "message": f"Bill marked as PAID via {requested_mode}.",
                 "bill": _serialize_bill(updated),
             }
         ),
@@ -81,60 +533,78 @@ def mark_bill_paid(bill_id: int):
 @payments_bp.patch("/<int:bill_id>/mark-pending")
 @require_admin
 def revert_bill_to_pending(bill_id: int):
-    """Revert a mistakenly marked PAID bill back to PENDING only within 15 minutes."""
-    existing = bill_model.get_bill_by_id(bill_id)
-    if existing is None:
-        return jsonify({"error": f"Bill with id={bill_id} not found."}), 404
+    """Revert PAID bill within 15 minutes: student-submitted UPI returns to PENDING_VERIFICATION."""
+    claims = getattr(g, "auth_claims", {})
+    actor_id = str(claims.get("username") or "admin")
 
-    if str(existing.get("status", "")).upper() != "PAID":
-        return jsonify({"error": "Only PAID bills can be reverted to PENDING."}), 400
+    with get_db_transaction() as cursor:
+        existing = bill_model.get_bill_by_id(bill_id, cursor=cursor, for_update=True)
+        if existing is None:
+            return jsonify({"error": f"Bill with id={bill_id} not found."}), 404
 
-    can_undo, _ = bill_model.get_undo_status(existing.get("status"), existing.get("paid_at"))
-    if not can_undo:
-        mins = int(Config.PAYMENT_UNDO_WINDOW_MINUTES)
-        return (
-            jsonify(
-                {
-                    "error": f"Undo window expired. Payments can only be reverted within {mins} minutes."
-                }
-            ),
-            400,
+        if str(existing.get("status", "")).upper() != "PAID":
+            return jsonify({"error": "Only PAID bills can be reverted."}), 400
+
+        can_undo, _ = bill_model.get_undo_status(existing.get("status"), existing.get("paid_at"))
+        if not can_undo:
+            mins = int(Config.PAYMENT_UNDO_WINDOW_MINUTES)
+            return (
+                jsonify(
+                    {
+                        "error": f"Undo window expired. Payments can only be reverted within {mins} minutes."
+                    }
+                ),
+                400,
+            )
+
+        latest_success = payment_model.get_latest_payment_for_bill(
+            bill_id, status="SUCCESS", cursor=cursor, for_update=True
+        )
+        is_student_upi = bool(
+            latest_success
+            and latest_success.get("method") == "UPI_UTR"
+            and not str(latest_success.get("admin_note") or "").startswith("[ADMIN_DIRECT]")
         )
 
-    updated = bill_model.mark_bill_pending(bill_id)
-    return (
-        jsonify(
-            {
-                "message": "Bill reverted back to PENDING.",
-                "bill": _serialize_bill(updated),
-            }
-        ),
-        200,
-    )
+        if is_student_upi:
+            payment_model.revert_payment_on_undo(
+                int(latest_success["id"]),
+                new_status="PENDING_VERIFICATION",
+                clear_active_utr=False,
+                cursor=cursor,
+            )
+            updated = bill_model.mark_bill_pending(
+                bill_id,
+                target_status="PENDING_VERIFICATION",
+                clear_upi_fields=False,
+                cursor=cursor,
+            )
+            msg = "UPI approval undone; bill returned to Pending Verification."
+        else:
+            if latest_success is not None:
+                payment_model.revert_payment_on_undo(
+                    int(latest_success["id"]),
+                    new_status="UNDONE",
+                    clear_active_utr=True,
+                    cursor=cursor,
+                )
+            updated = bill_model.mark_bill_pending(
+                bill_id,
+                target_status="PENDING",
+                clear_upi_fields=True,
+                cursor=cursor,
+            )
+            msg = "Payment undone; bill reverted to unpaid."
 
+        audit_model.log_audit_event(
+            actor_role="ADMIN",
+            actor_id=actor_id,
+            action="PAYMENT_UNDONE",
+            target_table="monthly_bills",
+            target_id=bill_id,
+            old_value=_payment_snapshot(existing),
+            new_value=_payment_snapshot(updated),
+            cursor=cursor,
+        )
 
-@payments_bp.post("/<int:bill_id>/submit-utr")
-@require_student_or_admin
-def submit_utr_reference(bill_id: int):
-    """Allow authenticated student to submit a 12-digit UPI UTR when online payment is enabled."""
-    if not Config.ENABLE_ONLINE_PAYMENT:
-        return jsonify({"error": "Online UPI payment is currently disabled. Please pay via cash."}), 403
-
-    existing = bill_model.get_bill_by_id(bill_id)
-    if existing is None:
-        return jsonify({"error": f"Bill with id={bill_id} not found."}), 404
-
-    claims = getattr(g, "auth_claims", {})
-    if claims.get("role") != "admin" and int(claims.get("boarder_id", -1)) != int(existing["boarder_id"]):
-        return jsonify({"error": "Access denied for this bill."}), 403
-
-    if str(existing["status"]).upper() == "PAID":
-        return jsonify({"error": "This bill is already marked PAID."}), 400
-
-    payload = request.get_json(silent=True) or {}
-    utr = re.sub(r"\s+", "", str(payload.get("transaction_ref") or "")).upper()
-    if not re.fullmatch(r"[A-Z0-9]{10,24}", utr):
-        return jsonify({"error": "Enter a valid 10–24 character UPI UTR / reference number."}), 400
-
-    updated = bill_model.submit_bill_utr(bill_id, transaction_ref=utr)
-    return jsonify({"message": "UTR submitted for admin verification.", "bill": _serialize_bill(updated)}), 200
+    return jsonify({"message": msg, "bill": _serialize_bill(updated)}), 200

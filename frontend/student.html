@@ -13,10 +13,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=6">
-  <link rel="stylesheet" href="css/depth3d.css?v=6">
+  <link rel="stylesheet" href="css/theme.css?v=13">
+  <link rel="stylesheet" href="css/depth3d.css?v=13">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
-  <script type="module" src="js/ui/studentUI.js?v=6"></script>
+  <script type="module" src="js/ui/studentUI.js?v=13"></script>
 </head>
 <body>
   <div class="app-shell no-print">
@@ -30,6 +30,7 @@
             <h1 id="student-pg-name" class="topbar-title">Santi Villa</h1>
             <span id="student-header-meta" class="topbar-subtitle">Loading boarder profile...</span>
           </div>
+          <span id="student-sync-badge" class="sync-pill is-hidden">Syncing...</span>
         </div>
 
         <div class="row-actions">
@@ -54,14 +55,22 @@
             <span id="profile-room" class="profile-stat-val">-</span>
           </div>
           <div class="profile-stat">
+            <span class="profile-stat-label">Security Deposit</span>
+            <span id="profile-deposit" class="profile-stat-val currency">₹0</span>
+          </div>
+          <div class="profile-stat">
             <span class="profile-stat-label">Food Plan</span>
             <span id="profile-food" class="profile-stat-val">-</span>
           </div>
         </div>
         <div class="student-actions-row">
-          <button id="open-change-pin-btn" type="button" class="btn-3d btn-indigo-3d btn-sm-3d">
+          <button id="open-change-pin-btn" type="button" class="btn-3d btn-soft-teal-3d btn-sm-3d">
             <i data-lucide="key-round"></i>
             <span>Change 4-Digit PIN</span>
+          </button>
+          <button id="download-settlement-btn" type="button" class="btn-3d btn-emerald-3d btn-sm-3d">
+            <i data-lucide="file-check"></i>
+            <span>No Dues PDF</span>
           </button>
           <button type="button" class="btn-3d btn-violet-3d btn-sm-3d" data-install-app>
             <i data-lucide="download"></i>
@@ -117,29 +126,95 @@
           </div>
         </div>
 
-        <!-- Cash Payment Info Box (visible when ENABLE_ONLINE_PAYMENT is false) -->
+        <!-- Cash-First Payment Info Box -->
         <div id="cash-payment-box" class="payment-info-box" role="note">
           <i data-lucide="banknote"></i>
           <div>
-            <div id="cash-payment-title" class="payment-info-title">Cash Payment Instructions</div>
+            <div id="cash-payment-title" class="payment-info-title">Preferred Payment: Cash (Sagar Da-ke direct dao)</div>
             <p id="cash-payment-desc">
-              Pay cash directly to Admin to mark your bill as Paid. Online UPI payment will be enabled in a future update.
+              Pay cash directly to Sagar Da / Admin for instant approval. If you paid online via UPI, submit your 12-digit UTR below.
             </p>
           </div>
         </div>
 
-        <!-- UPI Payment Container (hidden when ENABLE_ONLINE_PAYMENT is false) -->
-        <div id="upi-payment-container" class="payment-info-box is-settled is-hidden" aria-hidden="true">
-          <i data-lucide="qr-code"></i>
+        <!-- Rejection Alert (when latest UPI UTR submission was rejected) -->
+        <div id="upi-rejected-banner" class="upi-alert-banner is-hidden" role="alert">
+          <strong>Previous UPI UTR Rejected</strong>
+          <span id="upi-rejected-reason">Please verify your UTR and resubmit.</span>
+        </div>
+
+        <!-- Pending Verification Box (when bill status is PENDING_VERIFICATION) -->
+        <div id="upi-pending-banner" class="upi-pending-banner is-hidden" role="status">
           <div>
-            <div class="payment-info-title">Pay via UPI &amp; Submit UTR</div>
-            <p id="upi-payee-info">Scan UPI QR or pay to PG UPI ID, then submit your 12-digit UTR below.</p>
-            <div id="upi-qr-wrap" class="upi-qr-wrap is-hidden">
-              <img id="upi-qr-img" src="" alt="Santi Villa UPI QR" width="160" height="160">
+            <strong>Verification Pending — PDF receipt approve hole khulbe</strong>
+            <div id="upi-pending-details" class="tabular-nums">Submitted UTR: -</div>
+          </div>
+          <a id="send-wa-proof-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn-3d btn-emerald-3d btn-sm-3d is-hidden">
+            <i data-lucide="message-circle"></i>
+            <span>Send Screenshot on WhatsApp</span>
+          </a>
+        </div>
+
+        <!-- Secondary Collapsible UPI 12-Digit UTR Submission -->
+        <div id="upi-toggle-wrap" class="is-hidden">
+          <button id="toggle-upi-utr-btn" type="button" class="btn-3d btn-secondary-3d btn-block btn-sm-3d" aria-expanded="false">
+            <i data-lucide="smartphone"></i>
+            <span>Online pay korecho? Submit 12-digit UTR</span>
+          </button>
+
+          <div id="upi-utr-panel" class="upi-panel-box is-hidden">
+            <div>
+              <div class="form-label">PG UPI Handles (Tap to Copy)</div>
+              <div id="upi-handles-list" class="upi-chip-row"></div>
+              <p id="upi-account-hint" class="boarder-cell-sub is-hidden"></p>
             </div>
-            <form id="student-utr-form" class="modal-form-actions">
-              <input id="student-utr-input" type="text" maxlength="24" class="form-input form-input-sm tabular-nums" placeholder="Enter 12-digit UTR">
-              <button type="submit" class="btn-3d btn-emerald-3d btn-sm-3d">Submit UTR</button>
+
+            <form id="student-upi-utr-form" class="auth-form">
+              <div class="form-group">
+                <label for="upi-utr-input" class="form-label">12-Digit UPI UTR / Ref No.</label>
+                <input
+                  id="upi-utr-input"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="12"
+                  class="form-input form-input-sm tabular-nums"
+                  placeholder="Enter exact 12-digit UTR"
+                  required
+                >
+                <div class="utr-counter-row">
+                  <span>PhonePe / Paytm / super.money receipt-er 12-digit Ref No.</span>
+                  <strong id="upi-utr-counter" class="tabular-nums">0 / 12</strong>
+                </div>
+              </div>
+
+              <div class="utility-inputs-grid">
+                <div class="form-group">
+                  <label for="upi-app-select" class="form-label">Payment App</label>
+                  <select id="upi-app-select" class="form-select form-input-sm" required>
+                    <option value="PhonePe">PhonePe</option>
+                    <option value="Paytm">Paytm</option>
+                    <option value="GPay">GPay</option>
+                    <option value="super.money">super.money</option>
+                    <option value="BHIM">BHIM</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+
+                <div id="upi-paid-to-wrap" class="form-group is-hidden">
+                  <label for="upi-paid-to-select" class="form-label">Paid to UPI ID</label>
+                  <select id="upi-paid-to-select" class="form-select form-input-sm"></select>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="upi-student-note" class="form-label">Optional Note</label>
+                <input id="upi-student-note" type="text" maxlength="255" class="form-input form-input-sm" placeholder="Optional remark for Admin">
+              </div>
+
+              <button id="submit-upi-utr-btn" type="submit" class="btn-3d btn-indigo-3d btn-block btn-sm-3d">
+                <i data-lucide="send"></i>
+                <span>Submit 12-Digit UTR</span>
+              </button>
             </form>
           </div>
         </div>
@@ -160,25 +235,106 @@
       <section class="panel-card card-3d" aria-label="Past Months Billing History">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">Past Months History</h2>
-            <p class="panel-subtitle">Previous monthly statements &amp; receipts</p>
+            <h2 class="panel-title">Billing &amp; Payment History</h2>
+            <p class="panel-subtitle">Search, filter &amp; download official PDF receipts</p>
           </div>
+        </div>
+
+        <div class="utility-inputs-grid">
+          <input id="student-history-search" type="search" class="form-input form-input-sm" placeholder="Search month (YYYY-MM)...">
+          <select id="student-history-status" class="form-select form-input-sm" aria-label="Filter billing history by status">
+            <option value="ALL">All Statuses</option>
+            <option value="PAID">Paid</option>
+            <option value="PENDING">Pending</option>
+          </select>
         </div>
 
         <div id="history-bills-list" class="history-list"></div>
 
         <div id="history-empty" class="empty-state is-hidden">
           <i data-lucide="history"></i>
-          <p class="empty-state-title">No past statements yet</p>
-          <p>Previous monthly bills will show up here after your next billing cycle.</p>
+          <p class="empty-state-title">No statements found</p>
+          <p>Monthly bills matching this view will appear here.</p>
+        </div>
+
+        <div id="history-pagination" class="pagination-bar is-hidden">
+          <span id="history-page-info" class="pagination-info tabular-nums">Page 1 of 1</span>
+          <div class="pagination-buttons">
+            <button id="history-prev-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Previous</button>
+            <button id="history-next-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Next</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Maintenance & Complaint Tickets -->
+      <section class="panel-card card-3d" aria-label="Maintenance Tickets">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Maintenance &amp; Support Tickets</h2>
+            <p class="panel-subtitle">Report Wi-Fi, water, electricity or room issues</p>
+          </div>
+        </div>
+
+        <form id="student-ticket-form" class="auth-form">
+          <div class="utility-inputs-grid">
+            <div class="form-group">
+              <label for="ticket-category-select" class="form-label">Category</label>
+              <select id="ticket-category-select" class="form-select form-input-sm">
+                <option value="Wi-Fi">Wi-Fi</option>
+                <option value="Water">Water</option>
+                <option value="Electricity">Electricity</option>
+                <option value="Cleaning">Cleaning</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="ticket-title-input" class="form-label">Short Title</label>
+              <input id="ticket-title-input" type="text" maxlength="150" class="form-input form-input-sm" placeholder="e.g. Fan regulator slow" required>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="ticket-desc-input" class="form-label">Issue Description</label>
+            <textarea id="ticket-desc-input" rows="2" maxlength="1500" class="form-input" placeholder="Describe the problem clearly..." required></textarea>
+          </div>
+
+          <button id="submit-ticket-btn" type="submit" class="btn-3d btn-primary-3d btn-sm-3d">
+            <i data-lucide="send"></i>
+            <span>Submit Ticket</span>
+          </button>
+        </form>
+
+        <div class="panel-header">
+          <h3 class="panel-title">My Tickets</h3>
+          <select id="my-tickets-status" class="form-select form-input-sm" aria-label="Filter my tickets">
+            <option value="ALL">All Statuses</option>
+            <option value="OPEN">OPEN</option>
+            <option value="IN_PROGRESS">IN_PROGRESS</option>
+            <option value="RESOLVED">RESOLVED</option>
+          </select>
+        </div>
+
+        <div id="student-tickets-list" class="boarder-list-stack"></div>
+
+        <div id="my-tickets-pagination" class="pagination-bar is-hidden">
+          <span id="my-tickets-page-info" class="pagination-info tabular-nums">Page 1 of 1</span>
+          <div class="pagination-buttons">
+            <button id="my-tickets-prev-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Previous</button>
+            <button id="my-tickets-next-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Next</button>
+          </div>
         </div>
       </section>
     </main>
 
     <footer class="credit-footer">
+      <button type="button" class="btn-3d btn-violet-3d btn-xs-3d" data-install-app>
+        <i data-lucide="smartphone"></i>
+        <span>Install App</span>
+      </button>
       <span class="credit-badge">
         <i data-lucide="code-2"></i>
-        <span>Engineered by <span class="credit-name">Koustav Sahoo</span></span>
+        <span>Engineered by <strong class="credit-name">Koustav Sahoo</strong></span>
+        <span class="credit-version-pill tabular-nums" data-app-version>v2.0</span>
       </span>
     </footer>
   </div>

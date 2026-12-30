@@ -13,10 +13,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=9">
-  <link rel="stylesheet" href="css/depth3d.css?v=9">
+  <link rel="stylesheet" href="css/theme.css?v=13">
+  <link rel="stylesheet" href="css/depth3d.css?v=13">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
-  <script type="module" src="js/ui/adminUI.js?v=9"></script>
+  <script type="module" src="js/ui/adminUI.js?v=13"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -30,6 +30,7 @@
             <h1 id="admin-pg-name" class="topbar-title">Santi Villa</h1>
             <span class="topbar-subtitle">Admin Billing &amp; Room Ledger</span>
           </div>
+          <span id="admin-sync-badge" class="sync-pill is-hidden">Syncing...</span>
         </div>
 
         <div class="topbar-actions">
@@ -38,31 +39,11 @@
             <select id="top-month-input" class="month-input" aria-label="Select billing month"></select>
           </label>
 
-          <div class="copy-group-wrap">
-            <select id="copy-floor-select" class="form-select form-input-sm copy-floor-select" aria-label="Floor for WhatsApp summary">
-              <option value="ALL">All Floors (1–27)</option>
-              <option value="Ground Floor">Ground (1–11)</option>
-              <option value="1st Floor">1st Floor (12–27)</option>
-            </select>
-            <button id="copy-summary-btn" type="button" class="btn-3d btn-indigo-3d btn-sm-3d">
-              <i data-lucide="copy"></i>
-              <span>Copy Group Summary</span>
-            </button>
-            <button id="open-wa-hub-btn" type="button" class="btn-3d btn-emerald-3d btn-sm-3d">
-              <i data-lucide="send"></i>
-              <span>Send WhatsApp</span>
-            </button>
-          </div>
-
-          <button id="open-boarders-modal-btn" type="button" class="btn-3d btn-sky-3d btn-sm-3d">
-            <i data-lucide="users"></i>
-            <span>Manage Boarders</span>
-          </button>
-
-          <button type="button" class="btn-3d btn-violet-3d btn-sm-3d" data-install-app>
-            <i data-lucide="smartphone"></i>
-            <span>Install App</span>
-          </button>
+          <select id="copy-floor-select" class="form-select form-input-sm copy-floor-select" aria-label="Select floor">
+            <option value="ALL">All Floors (1–27)</option>
+            <option value="Ground Floor">Ground (1–11)</option>
+            <option value="1st Floor">1st Floor (12–27)</option>
+          </select>
 
           <button id="logout-btn" type="button" class="btn-3d btn-rose-3d btn-sm-3d" aria-label="Logout">
             <i data-lucide="log-out"></i>
@@ -71,6 +52,56 @@
         </div>
       </div>
     </header>
+
+    <nav class="admin-subnav" aria-label="Admin Workspace Actions">
+      <div class="admin-subnav-inner">
+        <div class="admin-nav-group">
+          <button id="nav-billing-btn" type="button" class="btn-3d btn-primary-3d btn-xs-3d">
+            <i data-lucide="calculator"></i>
+            <span>Billing</span>
+          </button>
+          <a id="nav-pending-upi-btn" href="#pending-payments" class="btn-3d btn-amber-3d btn-xs-3d is-hidden">
+            <i data-lucide="shield-alert"></i>
+            <span id="nav-pending-upi-label">Pending UPI (0)</span>
+          </a>
+          <button id="open-boarders-modal-btn" type="button" class="btn-3d btn-sky-3d btn-xs-3d">
+            <i data-lucide="users"></i>
+            <span>Boarders</span>
+          </button>
+          <button id="open-tickets-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d">
+            <i data-lucide="wrench"></i>
+            <span id="nav-tickets-label">Tickets</span>
+          </button>
+          <button id="open-expenses-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d">
+            <i data-lucide="receipt"></i>
+            <span>Expenses</span>
+          </button>
+          <button id="open-audit-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d">
+            <i data-lucide="shield-check"></i>
+            <span>Audit Logs</span>
+          </button>
+        </div>
+
+        <div class="admin-nav-group">
+          <button id="copy-summary-btn" type="button" class="btn-3d btn-indigo-3d btn-xs-3d">
+            <i data-lucide="copy"></i>
+            <span>Copy Summary</span>
+          </button>
+          <button id="open-wa-hub-btn" type="button" class="btn-3d btn-emerald-3d btn-xs-3d">
+            <i data-lucide="send"></i>
+            <span>Send WhatsApp</span>
+          </button>
+          <button id="export-csv-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d">
+            <i data-lucide="file-spreadsheet"></i>
+            <span>Export CSV</span>
+          </button>
+          <button type="button" class="btn-3d btn-violet-3d btn-xs-3d" data-install-app>
+            <i data-lucide="smartphone"></i>
+            <span>Install App</span>
+          </button>
+        </div>
+      </div>
+    </nav>
 
     <main class="dashboard-main">
       <!-- 4 Elevated 3D KPI Cards -->
@@ -90,7 +121,9 @@
             <span class="kpi-icon"><i data-lucide="check-circle-2"></i></span>
           </div>
           <div id="kpi-collected" class="kpi-value currency">₹0</div>
-          <div class="kpi-meta">Settled collections</div>
+          <div class="kpi-meta tabular-nums">
+            Cash in Hand: <strong id="kpi-collected-cash">₹0</strong> • Bank/UPI: <strong id="kpi-collected-upi">₹0</strong>
+          </div>
         </article>
 
         <article class="kpi-card kpi-card-3d kpi-bento-amber tilt-3d" data-tilt="subtle">
@@ -112,6 +145,18 @@
         </article>
       </section>
 
+      <!-- Pending UPI Approvals Alert Strip -->
+      <a id="pending-upi-card" href="#pending-payments" class="pending-upi-alert-card is-hidden">
+        <div class="row-actions">
+          <i data-lucide="shield-alert"></i>
+          <div>
+            <strong id="pending-upi-title">Pending UPI Approvals (0)</strong>
+            <div class="boarder-cell-sub">Verify 12-digit UTR &amp; exact ₹ amount in PhonePe/Paytm before approving</div>
+          </div>
+        </div>
+        <span class="status-pill status-pending">Review Queue ↓</span>
+      </a>
+
       <!-- Operating Expenses & Net Profit Strip -->
       <section class="profit-strip" aria-label="Monthly Expenses and Net Profit">
         <div class="profit-metrics">
@@ -124,15 +169,26 @@
             <strong id="kpi-net-profit" class="currency">₹0</strong>
           </div>
         </div>
-        <div class="row-actions">
-          <button id="open-expenses-modal-btn" type="button" class="btn-3d btn-amber-3d btn-sm-3d">
-            <i data-lucide="receipt"></i>
-            <span>Manage Expenses</span>
-          </button>
-          <button id="export-csv-btn" type="button" class="btn-3d btn-indigo-3d btn-sm-3d">
-            <i data-lucide="file-spreadsheet"></i>
-            <span>Export CSV</span>
-          </button>
+      </section>
+
+      <!-- Pending UPI Verification Queue -->
+      <section id="pending-payments" class="panel-card card-3d is-hidden" aria-label="Pending UPI UTR Verifications">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Pending UPI Approvals</h2>
+            <p class="panel-subtitle">PhonePe / Paytm / GPay-te UTR &amp; exact ₹ amount miliye Approve koro</p>
+          </div>
+          <span id="pending-upi-badge" class="status-pill status-pending tabular-nums">0 Pending</span>
+        </div>
+
+        <div id="pending-payments-list" class="boarder-list-stack"></div>
+
+        <div id="pending-upi-pagination" class="pagination-bar is-hidden">
+          <span id="pending-upi-page-info" class="pagination-info tabular-nums">Page 1 of 1</span>
+          <div class="pagination-buttons">
+            <button id="pending-upi-prev-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Previous</button>
+            <button id="pending-upi-next-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Next</button>
+          </div>
         </div>
       </section>
 
@@ -176,11 +232,17 @@
               </div>
 
               <div class="form-group">
-                <span class="form-label">Room-wise Electricity &amp; Water</span>
+                <div class="occupied-filter-bar">
+                  <span class="form-label">Room-wise Electricity &amp; Water</span>
+                  <label class="toggle-switch">
+                    <input id="only-occupied-toggle" type="checkbox">
+                    <span>Only Occupied</span>
+                  </label>
+                </div>
                 <div id="utility-floor-tabs" class="floor-tabs-mini" role="tablist" aria-label="Filter rooms by floor">
-                  <button type="button" class="floor-tab-btn is-active" data-floor-tab="Ground Floor">Ground (1–11)</button>
-                  <button type="button" class="floor-tab-btn" data-floor-tab="1st Floor">1st Floor (12–27)</button>
-                  <button type="button" class="floor-tab-btn" data-floor-tab="ALL">All (27)</button>
+                  <button type="button" class="floor-tab-btn utility-floor-pill-nowrap is-active" data-floor-tab="Ground Floor">GF (1–11)</button>
+                  <button type="button" class="floor-tab-btn utility-floor-pill-nowrap" data-floor-tab="1st Floor">1F (12–27)</button>
+                  <button type="button" class="floor-tab-btn utility-floor-pill-nowrap" data-floor-tab="ALL">All (27)</button>
                 </div>
                 <div id="utility-rooms-list" class="utility-rooms-list"></div>
               </div>
@@ -229,7 +291,8 @@
 
             <select id="filter-status" class="form-select form-input-sm" aria-label="Filter by payment status">
               <option value="ALL">All Statuses</option>
-              <option value="PENDING">Pending</option>
+              <option value="PENDING">Unpaid / Pending</option>
+              <option value="PENDING_VERIFICATION">Pending Verification</option>
               <option value="PAID">Paid</option>
             </select>
 
@@ -264,14 +327,27 @@
             <p class="empty-state-title">No bills found for this view</p>
             <p>Adjust your filters or generate bills for the selected month using the side form.</p>
           </div>
+
+          <div id="ledger-pagination" class="pagination-bar is-hidden">
+            <span id="ledger-page-info" class="pagination-info tabular-nums">Page 1 of 1</span>
+            <div class="pagination-buttons">
+              <button id="ledger-prev-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Previous</button>
+              <button id="ledger-next-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Next</button>
+            </div>
+          </div>
         </section>
       </section>
     </main>
 
     <footer class="credit-footer">
+      <button type="button" class="btn-3d btn-violet-3d btn-xs-3d" data-install-app>
+        <i data-lucide="smartphone"></i>
+        <span>Install App</span>
+      </button>
       <span class="credit-badge">
         <i data-lucide="code-2"></i>
-        <span>Engineered by <span class="credit-name">Koustav Sahoo</span></span>
+        <span>Engineered by <strong class="credit-name">Koustav Sahoo</strong></span>
+        <span class="credit-version-pill tabular-nums" data-app-version>v2.0</span>
       </span>
     </footer>
   </div>
@@ -293,11 +369,21 @@
       <div class="modal-body-scroll">
         <div>
           <div class="panel-header">
-            <h3 class="panel-title">Active Boarders</h3>
-            <button id="new-boarder-reset-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d">
-              <i data-lucide="user-plus"></i>
-              <span>Add New</span>
-            </button>
+            <h3 class="panel-title">Boarders Roster</h3>
+            <div class="row-actions">
+              <label class="toggle-switch">
+                <input id="show-movedout-checkbox" type="checkbox">
+                <span>Include Moved-Out</span>
+              </label>
+              <button id="new-boarder-reset-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d modal-nowrap-btn">
+                <i data-lucide="user-plus"></i>
+                <span>Add New</span>
+              </button>
+            </div>
+          </div>
+          <div class="input-wrapper boarder-search-box">
+            <span class="input-icon"><i data-lucide="search"></i></span>
+            <input id="boarder-modal-search" type="search" class="form-input form-input-sm has-icon" placeholder="Search name, phone, or room...">
           </div>
           <div id="modal-boarders-list" class="boarder-list-stack"></div>
         </div>
@@ -356,6 +442,25 @@
             </div>
           </div>
 
+          <div class="utility-inputs-grid">
+            <div class="form-group">
+              <label for="boarder-deposit-input" class="form-label">Security Deposit (₹)</label>
+              <input
+                id="boarder-deposit-input"
+                type="number"
+                min="0"
+                step="100"
+                value="0"
+                class="form-input form-input-sm tabular-nums"
+              >
+            </div>
+
+            <div class="form-group">
+              <label for="boarder-join-input" class="form-label">Join Date</label>
+              <input id="boarder-join-input" type="date" class="form-input form-input-sm">
+            </div>
+          </div>
+
           <div class="form-group">
             <label for="boarder-pin-input" class="form-label">4-Digit Login PIN</label>
             <input
@@ -381,6 +486,16 @@
             <button type="submit" class="btn-3d btn-primary-3d btn-sm-3d">
               <i data-lucide="save"></i>
               <span id="boarder-save-label">Add Boarder</span>
+            </button>
+
+            <button id="boarder-moveout-btn" type="button" class="btn-3d btn-amber-3d btn-sm-3d is-hidden">
+              <i data-lucide="log-out"></i>
+              <span>Move-Out &amp; Settle</span>
+            </button>
+
+            <button id="boarder-settlement-pdf-btn" type="button" class="btn-3d btn-indigo-3d btn-sm-3d is-hidden">
+              <i data-lucide="file-down"></i>
+              <span>No Dues PDF</span>
             </button>
 
             <button id="boarder-deactivate-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d is-hidden">
@@ -510,6 +625,237 @@
           </button>
         </form>
       </div>
+    </div>
+  </div>
+
+  <!-- Move-out Settlement Modal -->
+  <div id="moveout-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="moveout-modal-title">
+    <div class="modal-3d">
+      <div class="modal-header">
+        <div>
+          <h2 id="moveout-modal-title" class="panel-title">Move-Out Final Settlement</h2>
+          <p id="moveout-boarder-meta" class="panel-subtitle">Security deposit adjustment &amp; No Dues receipt</p>
+        </div>
+        <button id="close-moveout-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <form id="moveout-settlement-form" class="auth-form">
+        <div class="settlement-summary-box">
+          <div class="settlement-row">
+            <span>Security Deposit Held</span>
+            <strong id="moveout-deposit-val" class="currency">₹0</strong>
+          </div>
+          <div class="settlement-row">
+            <span>Unpaid Monthly Dues</span>
+            <strong id="moveout-dues-val" class="currency">₹0</strong>
+          </div>
+        </div>
+
+        <div class="utility-inputs-grid">
+          <div class="form-group">
+            <label for="moveout-date-input" class="form-label">Move-Out Date</label>
+            <input id="moveout-date-input" type="date" class="form-input form-input-sm" required>
+          </div>
+          <div class="form-group">
+            <label for="moveout-deductions-input" class="form-label">Extra Deductions (₹)</label>
+            <input id="moveout-deductions-input" type="number" min="0" step="10" value="0" class="form-input form-input-sm tabular-nums">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="moveout-note-input" class="form-label">Deposit Adjustment Note</label>
+          <input id="moveout-note-input" type="text" maxlength="255" class="form-input form-input-sm" placeholder="e.g. Keys returned, painting OK">
+        </div>
+
+        <label class="toggle-switch">
+          <input id="moveout-settle-dues-checkbox" type="checkbox" checked>
+          <span>Mark pending dues settled against deposit</span>
+        </label>
+
+        <div id="moveout-net-banner" class="settlement-net-banner">
+          <span id="moveout-net-label">Net Refund to Boarder</span>
+          <span id="moveout-net-amount" class="currency">₹0</span>
+        </div>
+
+        <div class="student-actions-row">
+          <button id="finalize-moveout-btn" type="submit" class="btn-3d btn-primary-3d btn-sm-3d">
+            <i data-lucide="check-circle-2"></i>
+            <span>Finalize Move-Out</span>
+          </button>
+          <button id="moveout-pdf-btn" type="button" class="btn-3d btn-indigo-3d btn-sm-3d">
+            <i data-lucide="file-down"></i>
+            <span>Download No Dues PDF</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Audit Logs Modal -->
+  <div id="audit-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="audit-modal-title">
+    <div class="modal-3d modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="audit-modal-title" class="panel-title">Financial &amp; System Audit Logs</h2>
+          <p class="panel-subtitle">Immutable read-only history of bills, cash payments, 15m undos, rent/deposit &amp; tickets</p>
+        </div>
+        <button id="close-audit-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="filters-bar">
+        <div class="input-wrapper">
+          <span class="input-icon"><i data-lucide="search"></i></span>
+          <input id="audit-filter-search" type="search" class="form-input form-input-sm has-icon" placeholder="Search actor or details...">
+        </div>
+        <select id="audit-filter-action" class="form-select form-input-sm" aria-label="Filter by audit action">
+          <option value="ALL">All Actions</option>
+          <option value="BILL_GENERATED">BILL_GENERATED</option>
+          <option value="CASH_PAID">CASH_PAID</option>
+          <option value="UPI_UTR_SUBMITTED">UPI_UTR_SUBMITTED</option>
+          <option value="UPI_APPROVED">UPI_APPROVED</option>
+          <option value="UPI_REJECTED">UPI_REJECTED</option>
+          <option value="PAYMENT_UNDONE">PAYMENT_UNDONE</option>
+          <option value="RENT_UPDATED">RENT_UPDATED</option>
+          <option value="DEPOSIT_UPDATED">DEPOSIT_UPDATED</option>
+          <option value="BOARDER_MOVEOUT">BOARDER_MOVEOUT</option>
+          <option value="TICKET_UPDATED">TICKET_UPDATED</option>
+        </select>
+        <input id="audit-filter-month" type="month" class="form-input form-input-sm" aria-label="Filter audit logs by month">
+        <input id="audit-filter-start" type="date" class="form-input form-input-sm" aria-label="Audit start date" title="From Date">
+        <input id="audit-filter-end" type="date" class="form-input form-input-sm" aria-label="Audit end date" title="To Date">
+      </div>
+      <div id="audit-logs-list" class="boarder-list-stack"></div>
+      <div id="audit-pagination" class="pagination-bar">
+        <span id="audit-page-info" class="pagination-info tabular-nums">Page 1 of 1</span>
+        <div class="pagination-buttons">
+          <button id="audit-prev-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Previous</button>
+          <button id="audit-next-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Next</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Maintenance Tickets Modal -->
+  <div id="tickets-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="tickets-modal-title">
+    <div class="modal-3d modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="tickets-modal-title" class="panel-title">Maintenance &amp; Complaint Tickets</h2>
+          <p class="panel-subtitle">Inspect student complaints by floor &amp; status and post updates</p>
+        </div>
+        <button id="close-tickets-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="filters-bar">
+        <div class="input-wrapper">
+          <span class="input-icon"><i data-lucide="search"></i></span>
+          <input id="ticket-filter-search" type="search" class="form-input form-input-sm has-icon" placeholder="Search room, title or student...">
+        </div>
+        <select id="ticket-filter-floor" class="form-select form-input-sm" aria-label="Filter tickets by floor">
+          <option value="ALL">All Floors</option>
+          <option value="Ground Floor">Ground Floor (1–11)</option>
+          <option value="1st Floor">1st Floor (12–27)</option>
+        </select>
+        <select id="ticket-filter-status" class="form-select form-input-sm" aria-label="Filter tickets by status">
+          <option value="ALL">All Statuses</option>
+          <option value="OPEN">OPEN</option>
+          <option value="IN_PROGRESS">IN_PROGRESS</option>
+          <option value="RESOLVED">RESOLVED</option>
+        </select>
+      </div>
+      <div id="admin-tickets-list" class="boarder-list-stack"></div>
+      <div id="tickets-pagination" class="pagination-bar">
+        <span id="tickets-page-info" class="pagination-info tabular-nums">Page 1 of 1</span>
+        <div class="pagination-buttons">
+          <button id="tickets-prev-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Previous</button>
+          <button id="tickets-next-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" disabled>Next</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mark Paid Modal (Cash Default + Optional UPI 12-Digit UTR) -->
+  <div id="mark-paid-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="mark-paid-title">
+    <div class="modal-3d">
+      <div class="modal-header">
+        <div>
+          <h2 id="mark-paid-title" class="panel-title">Record Bill Payment</h2>
+          <p id="mark-paid-meta" class="panel-subtitle">Cash preferred; optional UPI UTR supported</p>
+        </div>
+        <button id="close-mark-paid-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <div id="mark-paid-tabs" class="floor-tabs-mini" role="tablist">
+        <button type="button" class="floor-tab-btn is-active" data-pay-tab="CASH">Cash (Default)</button>
+        <button type="button" class="floor-tab-btn" data-pay-tab="UPI_UTR">UPI (12-digit UTR)</button>
+      </div>
+
+      <form id="mark-paid-form" class="auth-form">
+        <div id="mark-paid-upi-fields" class="auth-form is-hidden">
+          <div class="form-group">
+            <label for="mark-paid-utr-input" class="form-label">12-Digit UPI UTR</label>
+            <input id="mark-paid-utr-input" type="text" inputmode="numeric" maxlength="12" class="form-input form-input-sm tabular-nums" placeholder="Exact 12-digit Ref No.">
+          </div>
+          <div class="utility-inputs-grid">
+            <div class="form-group">
+              <label for="mark-paid-app-select" class="form-label">Payment App</label>
+              <select id="mark-paid-app-select" class="form-select form-input-sm">
+                <option value="PhonePe">PhonePe</option>
+                <option value="Paytm">Paytm</option>
+                <option value="GPay">GPay</option>
+                <option value="super.money">super.money</option>
+                <option value="BHIM">BHIM</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div id="mark-paid-upi-wrap" class="form-group is-hidden">
+              <label for="mark-paid-upi-select" class="form-label">Paid to UPI ID</label>
+              <select id="mark-paid-upi-select" class="form-select form-input-sm"></select>
+            </div>
+          </div>
+        </div>
+
+        <button id="confirm-mark-paid-btn" type="submit" class="btn-3d btn-emerald-3d btn-block">
+          <i data-lucide="check-circle-2"></i>
+          <span id="confirm-mark-paid-label">Confirm Cash Paid</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Reject UPI UTR Reason Modal -->
+  <div id="reject-utr-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="reject-utr-title">
+    <div class="modal-3d">
+      <div class="modal-header">
+        <div>
+          <h2 id="reject-utr-title" class="panel-title">Reject UPI UTR Submission</h2>
+          <p id="reject-utr-meta" class="panel-subtitle">Provide a short reason so the boarder can fix &amp; resubmit</p>
+        </div>
+        <button id="close-reject-utr-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <form id="reject-utr-form" class="auth-form">
+        <div class="upi-chip-row">
+          <button type="button" class="upi-copy-chip" data-reject-preset="UTR mele ni">UTR mele ni</button>
+          <button type="button" class="upi-copy-chip" data-reject-preset="Amount mismatch">Amount mismatch</button>
+          <button type="button" class="upi-copy-chip" data-reject-preset="Wrong month">Wrong month</button>
+        </div>
+        <div class="form-group">
+          <label for="reject-reason-input" class="form-label">Rejection Reason</label>
+          <input id="reject-reason-input" type="text" maxlength="255" class="form-input form-input-sm" placeholder="Enter rejection reason..." required>
+        </div>
+        <button id="confirm-reject-utr-btn" type="submit" class="btn-3d btn-rose-3d btn-block">
+          <i data-lucide="x-circle"></i>
+          <span>Reject &amp; Allow Resubmit</span>
+        </button>
+      </form>
     </div>
   </div>
 </body>

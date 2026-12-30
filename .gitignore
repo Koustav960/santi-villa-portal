@@ -3,6 +3,7 @@
 backend/.env
 *.env.local
 *_backup.sql
+backups/
 
 # Local demo media
 *.mp4

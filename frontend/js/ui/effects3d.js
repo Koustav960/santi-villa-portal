@@ -1,6 +1,7 @@
 // Handles 3D perspective card tilt, toast alerts, tab transitions, and login UI wiring.
 // Delegates all authentication network requests to frontend/js/api/authApi.js.
 import { adminLogin, fetchConfig, studentLogin } from "../api/authApi.js";
+import { clearAllDisplayCaches } from "../api/cacheHelper.js";
 
 export function initIcons() {
   if (window.lucide && typeof window.lucide.createIcons === "function") {
@@ -202,12 +203,22 @@ async function loadRuntimeConfig() {
     if (titleEl && config.PG_NAME) {
       titleEl.textContent = config.PG_NAME;
     }
+    if (config.APP_VERSION) {
+      document.querySelectorAll("[data-app-version]").forEach((el) => {
+        el.textContent = config.APP_VERSION;
+      });
+    }
     if (modeBadge) {
       const onlineEnabled = Boolean(config.ENABLE_ONLINE_PAYMENT);
-      modeBadge.className = `status-pill ${onlineEnabled ? "badge-emerald" : "badge-teal"}`;
-      modeBadge.innerHTML = onlineEnabled
-        ? '<i data-lucide="qr-code" class="icon-sm"></i><span>UPI &amp; Cash Enabled</span>'
-        : '<i data-lucide="banknote" class="icon-sm"></i><span>Cash Collection Mode</span>';
+      const upiUtrEnabled = Boolean(config.ENABLE_UPI_UTR);
+      modeBadge.className = `status-pill ${onlineEnabled || upiUtrEnabled ? "badge-emerald" : "badge-teal"}`;
+      if (onlineEnabled) {
+        modeBadge.innerHTML = '<i data-lucide="qr-code" class="icon-sm"></i><span>UPI &amp; Cash Enabled</span>';
+      } else if (upiUtrEnabled) {
+        modeBadge.innerHTML = '<i data-lucide="banknote" class="icon-sm"></i><span>Cash + UPI UTR Mode</span>';
+      } else {
+        modeBadge.innerHTML = '<i data-lucide="banknote" class="icon-sm"></i><span>Cash Collection Mode</span>';
+      }
       initIcons();
     }
   } catch {
@@ -313,9 +324,124 @@ function initLoginPage() {
 
 let deferredInstallPrompt = null;
 
+function initAppOpenAnimation() {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
+  try {
+    if (window.sessionStorage.getItem("sv_intro_seen") === "1") {
+      return;
+    }
+    window.sessionStorage.setItem("sv_intro_seen", "1");
+  } catch {
+    return;
+  }
+
+  const splash = document.createElement("div");
+  splash.id = "sv-app-splash";
+  splash.className = "sv-app-splash";
+  splash.setAttribute("aria-hidden", "true");
+
+  const card = document.createElement("div");
+  card.className = "sv-splash-card";
+
+  const logoWrap = document.createElement("div");
+  logoWrap.className = "sv-splash-logo-wrap";
+  const img = document.createElement("img");
+  img.src = "assets/santi-villa.png";
+  img.alt = "Santi Villa";
+  img.className = "sv-splash-logo";
+  logoWrap.appendChild(img);
+
+  const title = document.createElement("h2");
+  title.className = "sv-splash-title";
+  title.textContent = "Santi Villa";
+
+  const meta = document.createElement("div");
+  meta.className = "sv-splash-meta";
+  const subtitle = document.createElement("span");
+  subtitle.textContent = "Smart PG Billing Portal";
+  const versionBadge = document.createElement("span");
+  versionBadge.className = "credit-version-pill tabular-nums";
+  versionBadge.textContent = "v2.0";
+  meta.append(subtitle, versionBadge);
+
+  const credit = document.createElement("div");
+  credit.className = "sv-splash-credit";
+  credit.textContent = "Crafted by Koustav Sahoo";
+
+  card.append(logoWrap, title, meta, credit);
+  splash.appendChild(card);
+  document.body.appendChild(splash);
+
+  window.setTimeout(() => {
+    splash.classList.add("is-leaving");
+    window.setTimeout(() => splash.remove(), 340);
+  }, 780);
+}
+
+function syncVersionBadges() {
+  fetchConfig()
+    .then((config) => {
+      if (!config || !config.APP_VERSION) {
+        return;
+      }
+      document.querySelectorAll("[data-app-version]").forEach((el) => {
+        el.textContent = config.APP_VERSION;
+      });
+      try {
+        const prevVersion = window.localStorage.getItem("sv_seen_app_version");
+        window.localStorage.setItem("sv_seen_app_version", config.APP_VERSION);
+        if (prevVersion && prevVersion !== config.APP_VERSION) {
+          showToast(`Santi Villa app updated to ${config.APP_VERSION}!`, "success", 4200);
+        }
+      } catch {
+        // Ignore storage restrictions cleanly
+      }
+    })
+    .catch(() => {});
+}
+
 export function initPwaInstall() {
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let refreshing = false;
+
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || refreshing) {
+        return;
+      }
+      refreshing = true;
+      clearAllDisplayCaches();
+      showToast("New app update installed! Refreshing...", "info", 2200);
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 900);
+    });
+
+    navigator.serviceWorker
+      .register("/sw.js", { updateViaCache: "none" })
+      .then((reg) => {
+        reg.addEventListener("updatefound", () => {
+          const nextWorker = reg.installing;
+          if (!nextWorker) {
+            return;
+          }
+          nextWorker.addEventListener("statechange", () => {
+            if (nextWorker.state === "installed" && navigator.serviceWorker.controller) {
+              showToast("Updating Santi Villa app to latest version...", "info", 2500);
+            }
+          });
+        });
+
+        reg.update().catch(() => {});
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") {
+            reg.update().catch(() => {});
+          }
+        });
+      })
+      .catch(() => {});
   }
 
   const installButtons = document.querySelectorAll("[data-install-app]");
@@ -368,8 +494,12 @@ export function initPwaInstall() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  initAppOpenAnimation();
   initIcons();
   initTiltEffects();
   initPwaInstall();
   initLoginPage();
+  if (!document.getElementById("login-card")) {
+    syncVersionBadges();
+  }
 });

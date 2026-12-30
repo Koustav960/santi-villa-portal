@@ -1,25 +1,53 @@
 // Manages Admin Dashboard rendering, WhatsApp smart-paste, expenses, CSV export, and modals.
 // Fetches all live data via js/api/*.js and reuses PWA/3D helpers from effects3d.js.
 import { fetchConfig } from "../api/authApi.js";
+import { fetchAuditLogs } from "../api/auditApi.js";
 import {
   createBoarder,
   deactivateBoarder,
   fetchBoarders,
+  fetchBoarderSettlement,
   fetchRooms,
+  moveoutBoarder,
   updateBoarder,
 } from "../api/boarderApi.js";
 import {
+  approveUpiPayment,
   createExpense,
   deleteExpense,
   exportMonthlyCsv,
+  fetchAdminBootstrap,
   fetchExpenses,
   fetchGroupSummary,
   fetchMonthlyBills,
+  fetchPaymentsConfig,
+  fetchPendingUpiPayments,
   generateMonthlyBills,
   markBillPaid,
   markBillPending,
+  rejectUpiPayment,
 } from "../api/billApi.js";
+import { clearAllDisplayCaches, readDisplayCache, writeDisplayCache } from "../api/cacheHelper.js";
+import { fetchAdminTickets, updateAdminTicket } from "../api/ticketApi.js";
 import { initIcons, initPwaInstall, initTiltEffects, showToast } from "./effects3d.js";
+import { downloadSettlementReceiptPdf } from "./receiptPdf.js";
+
+function toTitleCase(value) {
+  return String(value ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function debounce(fn, delayMs = 300) {
+  let timer = null;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), delayMs);
+  };
+}
 
 function getPreviousCompletedDate() {
   const now = new Date();
@@ -77,14 +105,20 @@ function populateBillingMonthSelects() {
 }
 
 const state = {
+  pgName: "Santi Villa",
   rooms: [],
   boarders: [],
+  allBoarders: [],
   bills: [],
+  monthAllBills: [],
   expenses: [],
   summary: {
     total_due: 0,
     collected: 0,
+    collected_cash: 0,
+    collected_upi: 0,
     pending: 0,
+    pending_verification_count: 0,
     food_opt_in_count: 0,
     overdue_count: 0,
     total_expenses: 0,
@@ -92,9 +126,39 @@ const state = {
     total_bills: 0,
   },
   selectedMonth: getDefaultBillingMonth(),
+  ledgerPage: 1,
+  ledgerLimit: 20,
+  ledgerTotal: 0,
+  ledgerTotalPages: 1,
+  pendingUpiItems: [],
+  pendingUpiPage: 1,
+  pendingUpiLimit: 20,
+  pendingUpiTotal: 0,
+  pendingUpiTotalPages: 1,
+  activeMarkPaidBillId: null,
+  activeMarkPaidMode: "CASH",
+  activeRejectPaymentId: null,
+  enableUpiUtr: true,
+  upiIds: [],
+  auditItems: [],
+  auditPage: 1,
+  auditLimit: 20,
+  auditTotal: 0,
+  auditTotalPages: 1,
+  tickets: [],
+  ticketPage: 1,
+  ticketLimit: 20,
+  ticketTotal: 0,
+  ticketTotalPages: 1,
+  moveoutBoarder: null,
+  moveoutSettlement: null,
+  includeMovedOutInModal: false,
   enableOnlinePayment: false,
   editingBoarderId: null,
   activeUtilityFloor: "Ground Floor",
+  onlyOccupiedRooms: false,
+  boarderModalSearch: "",
+  openTicketsCount: 0,
   sentBillIds: new Set(),
   lastGroupSummaryText: "",
 };
@@ -132,6 +196,8 @@ function renderKpis() {
   const {
     total_due,
     collected,
+    collected_cash,
+    collected_upi,
     pending,
     food_opt_in_count,
     overdue_count,
@@ -142,6 +208,8 @@ function renderKpis() {
 
   document.getElementById("kpi-total-due").textContent = formatInr(total_due);
   document.getElementById("kpi-collected").textContent = formatInr(collected);
+  document.getElementById("kpi-collected-cash").textContent = formatInr(collected_cash || 0);
+  document.getElementById("kpi-collected-upi").textContent = formatInr(collected_upi || 0);
   document.getElementById("kpi-pending").textContent = formatInr(pending);
   document.getElementById("kpi-pending-meta").textContent =
     overdue_count > 0 ? `${overdue_count} overdue bill(s)` : "Awaiting boarder payment";
@@ -176,9 +244,10 @@ function renderRoomFilterOptions() {
 function applyUtilityFloorVisibility() {
   const rows = document.querySelectorAll("#utility-rooms-list .utility-room-row");
   rows.forEach((row) => {
-    const matches =
+    const floorMatch =
       state.activeUtilityFloor === "ALL" || row.dataset.floor === state.activeUtilityFloor;
-    row.classList.toggle("is-hidden", !matches);
+    const occupiedMatch = !state.onlyOccupiedRooms || !row.classList.contains("is-vacant");
+    row.classList.toggle("is-hidden", !(floorMatch && occupiedMatch));
   });
 }
 
@@ -286,8 +355,9 @@ function renderRoomUtilityInputs() {
 }
 
 function syncRoomUtilityInputsFromBills() {
+  const sourceBills = state.monthAllBills.length ? state.monthAllBills : state.bills;
   const foodRateInput = document.getElementById("food-rate-input");
-  const sampleFoodBill = state.bills.find((b) => b.food_opt_in && Number(b.food_charge || 0) > 0);
+  const sampleFoodBill = sourceBills.find((b) => b.food_opt_in && Number(b.food_charge || 0) > 0);
   if (foodRateInput && sampleFoodBill) {
     foodRateInput.value = String(Number(sampleFoodBill.food_charge));
   }
@@ -299,7 +369,7 @@ function syncRoomUtilityInputsFromBills() {
       return;
     }
     const roomNo = String(row.dataset.roomNo || "");
-    const roomBills = state.bills.filter((b) => String(b.room_no || "") === roomNo);
+    const roomBills = sourceBills.filter((b) => String(b.room_no || "") === roomNo);
     const elecInput = row.querySelector('[data-utility="electricity"]');
     const waterInput = row.querySelector('[data-utility="water"]');
     const statusPill = row.querySelector("[data-room-bill-status]");
@@ -314,10 +384,12 @@ function syncRoomUtilityInputsFromBills() {
       if (elecInput) {
         elecInput.value = String(totalElec);
         elecInput.disabled = allPaid;
+        elecInput.readOnly = allPaid;
       }
       if (waterInput) {
         waterInput.value = String(totalWater);
         waterInput.disabled = allPaid;
+        waterInput.readOnly = allPaid;
       }
 
       row.dataset.hasSavedBills = "true";
@@ -375,10 +447,12 @@ function syncRoomUtilityInputsFromBills() {
       if (elecInput) {
         elecInput.value = "";
         elecInput.disabled = false;
+        elecInput.readOnly = false;
       }
       if (waterInput) {
         waterInput.value = "";
         waterInput.disabled = false;
+        waterInput.readOnly = false;
       }
       row.dataset.hasSavedBills = "false";
       row.dataset.allPaid = "false";
@@ -457,38 +531,14 @@ function extractRoomUtilityPayload(row) {
   };
 }
 
-function getFilteredBills() {
-  const search = (document.getElementById("filter-search")?.value || "").trim().toLowerCase();
-  const floorFilter = document.getElementById("filter-floor")?.value || "ALL";
-  const roomFilter = document.getElementById("filter-room")?.value || "ALL";
-  const statusFilter = document.getElementById("filter-status")?.value || "ALL";
-  const foodFilter = document.getElementById("filter-food")?.value || "ALL";
-
-  return state.bills.filter((bill) => {
-    if (search) {
-      const nameMatch = String(bill.boarder_name || "").toLowerCase().includes(search);
-      const phoneMatch = String(bill.boarder_phone || "").toLowerCase().includes(search);
-      if (!nameMatch && !phoneMatch) {
-        return false;
-      }
-    }
-    if (floorFilter !== "ALL" && String(bill.floor || "") !== floorFilter) {
-      return false;
-    }
-    if (roomFilter !== "ALL" && String(bill.room_no) !== roomFilter) {
-      return false;
-    }
-    if (statusFilter !== "ALL" && String(bill.status).toUpperCase() !== statusFilter) {
-      return false;
-    }
-    if (foodFilter === "OPT_IN" && !bill.food_opt_in) {
-      return false;
-    }
-    if (foodFilter === "OPT_OUT" && bill.food_opt_in) {
-      return false;
-    }
-    return true;
-  });
+function getLedgerFilterParams() {
+  return {
+    search: (document.getElementById("filter-search")?.value || "").trim(),
+    floor: document.getElementById("filter-floor")?.value || "ALL",
+    room: document.getElementById("filter-room")?.value || "ALL",
+    status: document.getElementById("filter-status")?.value || "ALL",
+    food: document.getElementById("filter-food")?.value || "ALL",
+  };
 }
 
 function renderLedgerTable() {
@@ -496,13 +546,23 @@ function renderLedgerTable() {
   const emptyBox = document.getElementById("ledger-empty");
   const tableWrap = document.getElementById("ledger-table-wrap");
   const countEl = document.getElementById("ledger-count-label");
+  const pagBar = document.getElementById("ledger-pagination");
+  const pageInfo = document.getElementById("ledger-page-info");
+  const prevBtn = document.getElementById("ledger-prev-btn");
+  const nextBtn = document.getElementById("ledger-next-btn");
   if (!tbody || !emptyBox || !tableWrap) {
     return;
   }
 
-  const rows = getFilteredBills();
+  const rows = state.bills;
   if (countEl) {
-    countEl.textContent = `Showing ${rows.length} of ${state.bills.length} bill(s) for ${state.selectedMonth}`;
+    countEl.textContent = `Showing ${rows.length} of ${state.ledgerTotal} matching bill(s) for ${state.selectedMonth}`;
+  }
+  if (pagBar && pageInfo && prevBtn && nextBtn) {
+    pagBar.classList.toggle("is-hidden", state.ledgerTotal === 0);
+    pageInfo.textContent = `Page ${state.ledgerPage} of ${state.ledgerTotalPages} • ${state.ledgerTotal} total`;
+    prevBtn.disabled = state.ledgerPage <= 1;
+    nextBtn.disabled = state.ledgerPage >= state.ledgerTotalPages;
   }
 
   if (!rows.length) {
@@ -517,8 +577,10 @@ function renderLedgerTable() {
 
   tbody.innerHTML = rows
     .map((bill) => {
-      const isPaid = String(bill.status).toUpperCase() === "PAID";
-      const isOverdue = Boolean(bill.is_overdue) && !isPaid;
+      const rawStatus = String(bill.status).toUpperCase();
+      const isPaid = rawStatus === "PAID";
+      const isPendingVerif = rawStatus === "PENDING_VERIFICATION";
+      const isOverdue = Boolean(bill.is_overdue) && !isPaid && !isPendingVerif;
       const prevDue = Number(bill.previous_due || 0);
 
       const foodCell = bill.food_opt_in
@@ -527,12 +589,17 @@ function renderLedgerTable() {
 
       const statusBadge = isPaid
         ? `<span class="status-pill status-paid"><i data-lucide="check-circle-2" class="icon-sm"></i><span>PAID</span></span>`
-        : isOverdue
-          ? `<span class="status-pill status-overdue"><i data-lucide="alert-triangle" class="icon-sm"></i><span>OVERDUE</span></span>`
-          : `<span class="status-pill status-pending"><i data-lucide="clock" class="icon-sm"></i><span>PENDING</span></span>`;
+        : isPendingVerif
+          ? `<span class="status-pill status-pending"><i data-lucide="hourglass" class="icon-sm"></i><span>VERIFYING</span></span>`
+          : isOverdue
+            ? `<span class="status-pill status-overdue"><i data-lucide="alert-triangle" class="icon-sm"></i><span>OVERDUE</span></span>`
+            : `<span class="status-pill status-pending"><i data-lucide="clock" class="icon-sm"></i><span>UNPAID</span></span>`;
 
       const totalSub = prevDue > 0 ? `<div class="boarder-cell-sub tabular-nums">+${formatInr(prevDue)} prev due</div>` : "";
-      const utrSub = !isPaid && bill.transaction_ref ? `<div class="boarder-cell-sub tabular-nums">UTR: ${escapeHtml(bill.transaction_ref)}</div>` : "";
+      const utrDisplay = bill.utr_number || bill.transaction_ref || "";
+      const utrSub = utrDisplay
+        ? `<div class="boarder-cell-sub tabular-nums">${isPaid ? "UPI" : "Submitted"} UTR: ${escapeHtml(utrDisplay)}</div>`
+        : "";
 
       const canUndo = isPaid && Boolean(bill.can_undo) && Number(bill.undo_seconds_left || 0) > 0;
       const markPaidBtn = isPaid
@@ -547,7 +614,7 @@ function renderLedgerTable() {
              </button>`
         : `<button type="button" class="btn-3d btn-emerald-3d btn-xs-3d" data-action="mark-paid" data-bill-id="${bill.id}">
              <i data-lucide="banknote"></i>
-             <span>${state.enableOnlinePayment ? "Mark Paid" : "Cash Paid"}</span>
+             <span>${isPendingVerif ? "Settle Cash" : "Mark Paid"}</span>
            </button>`;
 
       const whatsappBtn = bill.whatsapp_link
@@ -561,7 +628,7 @@ function renderLedgerTable() {
         <tr>
           <td data-label="Room"><span class="status-pill badge-teal">Room ${escapeHtml(bill.room_no)}</span></td>
           <td data-label="Boarder">
-            <div class="boarder-cell-name">${escapeHtml(bill.boarder_name)}</div>
+            <div class="boarder-cell-name">${escapeHtml(toTitleCase(bill.boarder_name))}</div>
             <div class="boarder-cell-sub tabular-nums">+91 ${escapeHtml(bill.boarder_phone)}</div>
             ${utrSub}
           </td>
@@ -585,8 +652,10 @@ function renderLedgerTable() {
   initIcons();
 }
 
-async function loadMonthlyLedger(month) {
+async function loadMonthlyLedger(month, page = 1) {
+  const monthChanged = month !== state.selectedMonth;
   state.selectedMonth = month;
+  state.ledgerPage = Math.max(1, page);
   const topMonth = document.getElementById("top-month-input");
   const genMonth = document.getElementById("gen-month-input");
   if (topMonth && topMonth.value !== month) {
@@ -597,11 +666,31 @@ async function loadMonthlyLedger(month) {
   }
 
   try {
-    const [billsRes, expensesRes] = await Promise.all([
-      fetchMonthlyBills(month),
+    const filters = getLedgerFilterParams();
+    const hasFilter =
+      filters.search ||
+      filters.floor !== "ALL" ||
+      filters.room !== "ALL" ||
+      filters.status !== "ALL" ||
+      filters.food !== "ALL";
+
+    const promises = [
+      fetchMonthlyBills(month, {
+        page: state.ledgerPage,
+        limit: state.ledgerLimit,
+        ...filters,
+      }),
       fetchExpenses(month),
-    ]);
-    state.bills = billsRes.bills || [];
+    ];
+    if (monthChanged || hasFilter || state.ledgerPage > 1 || !state.monthAllBills.length) {
+      promises.push(fetchMonthlyBills(month, { page: 1, limit: 100 }));
+    }
+
+    const [billsRes, expensesRes, allRes] = await Promise.all(promises);
+    state.bills = billsRes.items || billsRes.bills || [];
+    state.ledgerTotal = Number(billsRes.total ?? state.bills.length);
+    state.ledgerTotalPages = Number(billsRes.total_pages || 1);
+    state.monthAllBills = allRes ? allRes.items || allRes.bills || [] : state.bills;
     state.expenses = expensesRes.expenses || [];
     state.summary = billsRes.summary || state.summary;
     renderKpis();
@@ -614,9 +703,14 @@ async function loadMonthlyLedger(month) {
 }
 
 async function loadRoomsAndBoarders() {
-  const [roomsRes, boardersRes] = await Promise.all([fetchRooms(), fetchBoarders(false)]);
+  const [roomsRes, activeRes, allRes] = await Promise.all([
+    fetchRooms(),
+    fetchBoarders(false),
+    fetchBoarders(true),
+  ]);
   state.rooms = roomsRes.rooms || [];
-  state.boarders = boardersRes.boarders || [];
+  state.boarders = activeRes.boarders || [];
+  state.allBoarders = allRes.boarders || [];
   renderRoomFilterOptions();
   renderRoomUtilityInputs();
   renderModalBoardersList();
@@ -637,7 +731,7 @@ function populateModalRoomSelect() {
     const occupied = Number(room.active_boarder_count || 0);
     const maxBeds = Number(room.max_beds || 3);
     const floorTag = room.floor === "1st Floor" ? "1F" : "GF";
-    opt.textContent = `Room ${room.room_no} (${floorTag} · ${occupied}/${maxBeds} Beds)`;
+    opt.textContent = `R${room.room_no} (${floorTag}) • ${occupied}/${maxBeds}`;
     select.appendChild(opt);
   });
   if (previous && [...select.options].some((o) => o.value === previous)) {
@@ -651,29 +745,43 @@ function renderModalBoardersList() {
     return;
   }
 
-  if (!state.boarders.length) {
-    listEl.innerHTML = '<p class="form-hint">No active boarders found.</p>';
+  const baseList = state.includeMovedOutInModal ? state.allBoarders : state.boarders;
+  const needle = (state.boarderModalSearch || "").trim().toLowerCase();
+  const sourceList = needle
+    ? baseList.filter(
+        (b) =>
+          String(b.name || "").toLowerCase().includes(needle) ||
+          String(b.phone || "").toLowerCase().includes(needle) ||
+          String(b.room_no || "").toLowerCase().includes(needle)
+      )
+    : baseList;
+
+  if (!sourceList.length) {
+    listEl.innerHTML = '<p class="form-hint">No boarders match this search.</p>';
     return;
   }
 
-  listEl.innerHTML = state.boarders
+  listEl.innerHTML = sourceList
     .map((b) => {
       const selectedClass = state.editingBoarderId === b.id ? "is-selected" : "";
-      const foodBadge = b.food_opt_in
-        ? '<span class="status-pill badge-emerald">Food: Yes</span>'
-        : '<span class="status-pill status-neutral">Food: No</span>';
+      const isMovedOut = String(b.moveout_status || "").toUpperCase() === "MOVED_OUT";
+      const statusBadge = isMovedOut
+        ? '<span class="status-pill status-neutral">Moved Out</span>'
+        : b.food_opt_in
+          ? '<span class="status-pill badge-emerald">Food: Yes</span>'
+          : '<span class="status-pill status-neutral">Food: No</span>';
 
       return `
         <div class="boarder-item-card ${selectedClass}">
           <div>
-            <div class="boarder-cell-name">${escapeHtml(b.name)}</div>
-            <div class="boarder-cell-sub tabular-nums">Room ${escapeHtml(b.room_no)} • ${escapeHtml(b.phone)}</div>
+            <div class="boarder-cell-name">${escapeHtml(toTitleCase(b.name))}</div>
+            <div class="boarder-cell-sub tabular-nums">R${escapeHtml(b.room_no)} • ${escapeHtml(b.phone)} • Dep ${formatInr(b.security_deposit || 0)}</div>
           </div>
           <div class="row-actions">
-            ${foodBadge}
+            ${statusBadge}
             <button type="button" class="btn-3d btn-secondary-3d btn-sm-3d" data-edit-boarder="${b.id}">
               <i data-lucide="pencil"></i>
-              <span>Edit</span>
+              <span>${isMovedOut ? "View / PDF" : "Edit"}</span>
             </button>
           </div>
         </div>
@@ -682,6 +790,237 @@ function renderModalBoardersList() {
     .join("");
 
   initIcons();
+}
+
+function renderAuditLogs() {
+  const listEl = document.getElementById("audit-logs-list");
+  const pageInfo = document.getElementById("audit-page-info");
+  const prevBtn = document.getElementById("audit-prev-btn");
+  const nextBtn = document.getElementById("audit-next-btn");
+  if (!listEl) {
+    return;
+  }
+  if (pageInfo && prevBtn && nextBtn) {
+    pageInfo.textContent = `Page ${state.auditPage} of ${state.auditTotalPages} • ${state.auditTotal} event(s)`;
+    prevBtn.disabled = state.auditPage <= 1;
+    nextBtn.disabled = state.auditPage >= state.auditTotalPages;
+  }
+  if (!state.auditItems.length) {
+    listEl.innerHTML = '<p class="form-hint">No audit log events match this filter.</p>';
+    return;
+  }
+  listEl.innerHTML = state.auditItems
+    .map((item) => {
+      const oldTxt = item.old_value ? `Old: ${JSON.stringify(item.old_value)}` : "";
+      const newTxt = item.new_value ? `New: ${JSON.stringify(item.new_value)}` : "";
+      return `
+        <div class="ticket-card">
+          <div class="ticket-card-head">
+            <div>
+              <span class="status-pill badge-teal">${escapeHtml(item.action)}</span>
+              <span class="boarder-cell-sub"> • ${escapeHtml(item.target_table)} #${escapeHtml(item.target_id)}</span>
+            </div>
+            <span class="boarder-cell-sub tabular-nums">${escapeHtml(item.actor_role)}: ${escapeHtml(item.actor_id)} • ${escapeHtml(item.created_at || "")}</span>
+          </div>
+          ${oldTxt || newTxt ? `<div class="audit-diff-line">${escapeHtml(oldTxt)}${oldTxt && newTxt ? "  →  " : ""}${escapeHtml(newTxt)}</div>` : ""}
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function loadAuditLogs(page = state.auditPage) {
+  state.auditPage = Math.max(1, page);
+  const action = document.getElementById("audit-filter-action")?.value || "ALL";
+  const month = document.getElementById("audit-filter-month")?.value || "";
+  const start_date = document.getElementById("audit-filter-start")?.value || "";
+  const end_date = document.getElementById("audit-filter-end")?.value || "";
+  const search = (document.getElementById("audit-filter-search")?.value || "").trim();
+  try {
+    const res = await fetchAuditLogs({
+      page: state.auditPage,
+      limit: state.auditLimit,
+      action,
+      month,
+      start_date,
+      end_date,
+      search,
+    });
+    state.auditItems = res.items || [];
+    state.auditTotal = Number(res.total || 0);
+    state.auditTotalPages = Number(res.total_pages || 1);
+    renderAuditLogs();
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+}
+
+function renderPendingUpiQueue() {
+  const cardEl = document.getElementById("pending-upi-card");
+  const titleEl = document.getElementById("pending-upi-title");
+  const sectionEl = document.getElementById("pending-payments");
+  const badgeEl = document.getElementById("pending-upi-badge");
+  const listEl = document.getElementById("pending-payments-list");
+  const pagBar = document.getElementById("pending-upi-pagination");
+  const pageInfo = document.getElementById("pending-upi-page-info");
+  const prevBtn = document.getElementById("pending-upi-prev-btn");
+  const nextBtn = document.getElementById("pending-upi-next-btn");
+
+  const total = state.pendingUpiTotal;
+  const navUpiBtn = document.getElementById("nav-pending-upi-btn");
+  const navUpiLabel = document.getElementById("nav-pending-upi-label");
+  if (navUpiBtn && navUpiLabel) {
+    navUpiBtn.classList.toggle("is-hidden", total === 0);
+    navUpiLabel.textContent = `Pending UPI (${total})`;
+  }
+  if (cardEl && titleEl) {
+    cardEl.classList.toggle("is-hidden", total === 0);
+    titleEl.textContent = `Pending UPI Approvals (${total})`;
+  }
+  if (sectionEl) {
+    sectionEl.classList.toggle("is-hidden", total === 0);
+  }
+  if (badgeEl) {
+    badgeEl.textContent = `${total} Pending`;
+  }
+  if (pagBar && pageInfo && prevBtn && nextBtn) {
+    pagBar.classList.toggle("is-hidden", total <= state.pendingUpiLimit);
+    pageInfo.textContent = `Page ${state.pendingUpiPage} of ${state.pendingUpiTotalPages} • ${total} pending`;
+    prevBtn.disabled = state.pendingUpiPage <= 1;
+    nextBtn.disabled = state.pendingUpiPage >= state.pendingUpiTotalPages;
+  }
+  if (!listEl) {
+    return;
+  }
+  if (!state.pendingUpiItems.length) {
+    listEl.innerHTML = "";
+    return;
+  }
+
+  listEl.innerHTML = state.pendingUpiItems
+    .map((p) => {
+      const submittedTime = p.created_at ? p.created_at.replace("T", " ").slice(0, 16) : "-";
+      const upiToHtml = p.paid_to_upi_id ? ` • To: ${escapeHtml(p.paid_to_upi_id)}` : "";
+      const noteHtml = p.student_note ? `<div class="boarder-cell-sub">Note: ${escapeHtml(p.student_note)}</div>` : "";
+      return `
+        <article class="pending-upi-row" data-payment-id="${p.id}">
+          <div>
+            <div class="row-actions">
+              <span class="status-pill badge-teal">Room ${escapeHtml(p.room_no)}</span>
+              <div class="boarder-cell-name">${escapeHtml(p.boarder_name)}</div>
+              <span class="total-amount-pill tabular-nums">${formatInr(p.amount)}</span>
+            </div>
+            <div class="boarder-cell-sub tabular-nums">
+              ${escapeHtml(p.floor)} • ${escapeHtml(p.billing_month)} • ${escapeHtml(p.payment_app || "UPI")}${upiToHtml} • ${escapeHtml(submittedTime)} IST
+            </div>
+            ${noteHtml}
+          </div>
+          <div class="row-actions">
+            <button type="button" class="pending-utr-code" data-copy-utr="${escapeHtml(p.utr_number)}" title="Copy 12-digit UTR">
+              <span class="tabular-nums">${escapeHtml(p.utr_number)}</span>
+              <i data-lucide="copy" class="icon-sm"></i>
+            </button>
+            <button type="button" class="btn-3d btn-emerald-3d btn-xs-3d" data-approve-payment="${p.id}">
+              <i data-lucide="check"></i>
+              <span>Approve</span>
+            </button>
+            <button type="button" class="btn-3d btn-rose-3d btn-xs-3d" data-reject-payment="${p.id}">
+              <i data-lucide="x"></i>
+              <span>Reject</span>
+            </button>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+  initIcons();
+}
+
+async function loadPendingUpiPayments(page = state.pendingUpiPage) {
+  state.pendingUpiPage = Math.max(1, page);
+  try {
+    const res = await fetchPendingUpiPayments({
+      page: state.pendingUpiPage,
+      limit: state.pendingUpiLimit,
+    });
+    state.pendingUpiItems = res.items || [];
+    state.pendingUpiTotal = Number(res.pending_count ?? res.total ?? 0);
+    state.pendingUpiTotalPages = Number(res.total_pages || 1);
+    renderPendingUpiQueue();
+  } catch {
+    // Keep polling silent on transient background refresh error
+  }
+}
+
+function renderAdminTickets() {
+  const listEl = document.getElementById("admin-tickets-list");
+  const pageInfo = document.getElementById("tickets-page-info");
+  const prevBtn = document.getElementById("tickets-prev-btn");
+  const nextBtn = document.getElementById("tickets-next-btn");
+  if (!listEl) {
+    return;
+  }
+  if (pageInfo && prevBtn && nextBtn) {
+    pageInfo.textContent = `Page ${state.ticketPage} of ${state.ticketTotalPages} • ${state.ticketTotal} ticket(s)`;
+    prevBtn.disabled = state.ticketPage <= 1;
+    nextBtn.disabled = state.ticketPage >= state.ticketTotalPages;
+  }
+  if (!state.tickets.length) {
+    listEl.innerHTML = '<p class="form-hint">No maintenance tickets match this filter.</p>';
+    return;
+  }
+  listEl.innerHTML = state.tickets
+    .map((t) => {
+      const st = String(t.status || "OPEN").toUpperCase();
+      const pillClass =
+        st === "RESOLVED" ? "status-paid" : st === "IN_PROGRESS" ? "badge-teal" : "status-pending";
+      return `
+        <div class="ticket-card" data-ticket-id="${t.id}">
+          <div class="ticket-card-head">
+            <div>
+              <div class="boarder-cell-name">Room ${escapeHtml(t.room_no)} • ${escapeHtml(t.boarder_name)}</div>
+              <div class="boarder-cell-sub">${escapeHtml(t.category)} — <strong>${escapeHtml(t.title)}</strong> (${escapeHtml(t.floor)})</div>
+            </div>
+            <span class="status-pill ${pillClass}">${escapeHtml(st)}</span>
+          </div>
+          <p class="boarder-cell-sub">${escapeHtml(t.description)}</p>
+          <div class="ticket-controls-row">
+            <select class="form-select form-input-sm" data-ticket-status>
+              <option value="OPEN" ${st === "OPEN" ? "selected" : ""}>OPEN</option>
+              <option value="IN_PROGRESS" ${st === "IN_PROGRESS" ? "selected" : ""}>IN_PROGRESS</option>
+              <option value="RESOLVED" ${st === "RESOLVED" ? "selected" : ""}>RESOLVED</option>
+            </select>
+            <input type="text" maxlength="300" class="form-input form-input-sm" data-ticket-note placeholder="Admin update note..." value="${escapeHtml(t.admin_note || "")}">
+            <button type="button" class="btn-3d btn-primary-3d btn-xs-3d" data-save-ticket="${t.id}">
+              <span>Update</span>
+            </button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function loadAdminTickets(page = state.ticketPage) {
+  state.ticketPage = Math.max(1, page);
+  const floor = document.getElementById("ticket-filter-floor")?.value || "ALL";
+  const status = document.getElementById("ticket-filter-status")?.value || "ALL";
+  const search = (document.getElementById("ticket-filter-search")?.value || "").trim();
+  try {
+    const res = await fetchAdminTickets({
+      page: state.ticketPage,
+      limit: state.ticketLimit,
+      floor,
+      status,
+      search,
+    });
+    state.tickets = res.items || [];
+    state.ticketTotal = Number(res.total || 0);
+    state.ticketTotalPages = Number(res.total_pages || 1);
+    renderAdminTickets();
+  } catch (error) {
+    showToast(error.message, "error");
+  }
 }
 
 function renderExpensesList() {
@@ -721,6 +1060,8 @@ function resetBoarderForm() {
   document.getElementById("boarder-name-input").value = "";
   document.getElementById("boarder-phone-input").value = "";
   document.getElementById("boarder-guardian-input").value = "";
+  document.getElementById("boarder-deposit-input").value = "0";
+  document.getElementById("boarder-join-input").value = "";
   const pinInput = document.getElementById("boarder-pin-input");
   pinInput.value = "";
   pinInput.required = true;
@@ -735,21 +1076,30 @@ function resetBoarderForm() {
   }
 
   document.getElementById("boarder-deactivate-btn").classList.add("is-hidden");
+  document.getElementById("boarder-moveout-btn").classList.add("is-hidden");
+  document.getElementById("boarder-settlement-pdf-btn").classList.add("is-hidden");
   document.getElementById("boarder-save-label").textContent = "Add Boarder";
   renderModalBoardersList();
 }
 
 function loadBoarderIntoForm(boarderId) {
-  const boarder = state.boarders.find((b) => Number(b.id) === Number(boarderId));
+  const boarder =
+    state.allBoarders.find((b) => Number(b.id) === Number(boarderId)) ||
+    state.boarders.find((b) => Number(b.id) === Number(boarderId));
   if (!boarder) {
     return;
   }
 
+  const isMovedOut = String(boarder.moveout_status || "").toUpperCase() === "MOVED_OUT";
   state.editingBoarderId = Number(boarder.id);
-  document.getElementById("boarder-form-title").textContent = `Edit ${boarder.name}`;
+  document.getElementById("boarder-form-title").textContent = isMovedOut
+    ? `${boarder.name} (Moved Out)`
+    : `Edit ${boarder.name}`;
   document.getElementById("boarder-name-input").value = boarder.name || "";
   document.getElementById("boarder-phone-input").value = boarder.phone || "";
   document.getElementById("boarder-guardian-input").value = boarder.guardian_phone || "";
+  document.getElementById("boarder-deposit-input").value = String(boarder.security_deposit || 0);
+  document.getElementById("boarder-join-input").value = boarder.join_date || boarder.joining_date || "";
   const pinInput = document.getElementById("boarder-pin-input");
   pinInput.value = "";
   pinInput.required = false;
@@ -761,7 +1111,9 @@ function loadBoarderIntoForm(boarderId) {
   const matchingRoom = state.rooms.find((r) => Number(r.id) === Number(boarder.room_id));
   document.getElementById("boarder-rent-input").value = matchingRoom ? matchingRoom.base_rent : "";
 
-  document.getElementById("boarder-deactivate-btn").classList.remove("is-hidden");
+  document.getElementById("boarder-deactivate-btn").classList.toggle("is-hidden", isMovedOut);
+  document.getElementById("boarder-moveout-btn").classList.toggle("is-hidden", isMovedOut);
+  document.getElementById("boarder-settlement-pdf-btn").classList.remove("is-hidden");
   document.getElementById("boarder-save-label").textContent = "Save Changes";
   renderModalBoardersList();
 }
@@ -783,9 +1135,27 @@ async function copyTextToClipboard(text) {
 
 function bindEvents() {
   document.getElementById("logout-btn")?.addEventListener("click", () => {
+    clearAllDisplayCaches();
     window.sessionStorage.clear();
     window.location.href = "index.html";
   });
+
+  document.getElementById("nav-billing-btn")?.addEventListener("click", () => {
+    document.getElementById("workspace-grid")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  document.getElementById("only-occupied-toggle")?.addEventListener("change", (event) => {
+    state.onlyOccupiedRooms = Boolean(event.target.checked);
+    applyUtilityFloorVisibility();
+  });
+
+  document.getElementById("boarder-modal-search")?.addEventListener(
+    "input",
+    debounce((event) => {
+      state.boarderModalSearch = event.target.value || "";
+      renderModalBoardersList();
+    }, 250)
+  );
 
   document.getElementById("top-month-input")?.addEventListener("change", (event) => {
     if (event.target.value) {
@@ -814,12 +1184,29 @@ function bindEvents() {
 
   document.getElementById("filter-floor")?.addEventListener("change", () => {
     renderRoomFilterOptions();
-    renderLedgerTable();
+    loadMonthlyLedger(state.selectedMonth, 1);
   });
 
-  ["filter-search", "filter-room", "filter-status", "filter-food"].forEach((id) => {
-    const el = document.getElementById(id);
-    el?.addEventListener(id === "filter-search" ? "input" : "change", renderLedgerTable);
+  const debouncedLedgerSearch = debounce(() => {
+    loadMonthlyLedger(state.selectedMonth, 1);
+  }, 300);
+  document.getElementById("filter-search")?.addEventListener("input", debouncedLedgerSearch);
+
+  ["filter-room", "filter-status", "filter-food"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", () => {
+      loadMonthlyLedger(state.selectedMonth, 1);
+    });
+  });
+
+  document.getElementById("ledger-prev-btn")?.addEventListener("click", () => {
+    if (state.ledgerPage > 1) {
+      loadMonthlyLedger(state.selectedMonth, state.ledgerPage - 1);
+    }
+  });
+  document.getElementById("ledger-next-btn")?.addEventListener("click", () => {
+    if (state.ledgerPage < state.ledgerTotalPages) {
+      loadMonthlyLedger(state.selectedMonth, state.ledgerPage + 1);
+    }
   });
 
   document.getElementById("utility-floor-tabs")?.addEventListener("click", (event) => {
@@ -862,6 +1249,7 @@ function bindEvents() {
         monthly_food_rate: foodRate,
         rooms: [roomEntry],
       });
+      clearAllDisplayCaches();
       showToast(res.message || `Saved Room ${row.dataset.roomNo}.`, "success");
       await loadMonthlyLedger(billingMonth);
     } catch (error) {
@@ -922,6 +1310,7 @@ function bindEvents() {
         monthly_food_rate: foodRate,
         rooms: roomsPayload,
       });
+      clearAllDisplayCaches();
       showToast(res.message || "Monthly bills calculated & saved.", "success");
       await loadMonthlyLedger(billingMonth);
     } catch (error) {
@@ -941,6 +1330,7 @@ function bindEvents() {
       undoBtn.disabled = true;
       try {
         await markBillPending(billId);
+        clearAllDisplayCaches();
         showToast("Bill reverted to PENDING.", "info");
         await loadMonthlyLedger(state.selectedMonth);
       } catch (error) {
@@ -955,15 +1345,215 @@ function bindEvents() {
       return;
     }
     const billId = Number(btn.dataset.billId);
-    btn.disabled = true;
+    const targetBill = state.bills.find((b) => Number(b.id) === billId);
+    state.activeMarkPaidBillId = billId;
+    state.activeMarkPaidMode = "CASH";
+
+    const metaEl = document.getElementById("mark-paid-meta");
+    if (metaEl && targetBill) {
+      metaEl.textContent = `${targetBill.boarder_name} • Room ${targetBill.room_no} • ${formatInr(targetBill.total_amount)}`;
+    }
+    const utrInp = document.getElementById("mark-paid-utr-input");
+    if (utrInp) {
+      utrInp.value = "";
+    }
+    document.querySelectorAll("#mark-paid-tabs [data-pay-tab]").forEach((t) => {
+      t.classList.toggle("is-active", t.dataset.payTab === "CASH");
+    });
+    document.getElementById("mark-paid-upi-fields")?.classList.add("is-hidden");
+    const confirmLbl = document.getElementById("confirm-mark-paid-label");
+    if (confirmLbl) {
+      confirmLbl.textContent = "Confirm Cash Paid";
+    }
+    const upiTabBtn = document.querySelector('#mark-paid-tabs [data-pay-tab="UPI_UTR"]');
+    if (upiTabBtn) {
+      upiTabBtn.classList.toggle("is-hidden", !state.enableUpiUtr);
+    }
+
+    const markModal = document.getElementById("mark-paid-modal");
+    markModal?.classList.add("is-open");
+    markModal?.setAttribute("aria-hidden", "false");
+  });
+
+  // Mark Paid Modal (Cash Default + Optional UPI 12-Digit UTR)
+  const markPaidModal = document.getElementById("mark-paid-modal");
+  const closeMarkPaidModal = () => {
+    markPaidModal?.classList.remove("is-open");
+    markPaidModal?.setAttribute("aria-hidden", "true");
+    state.activeMarkPaidBillId = null;
+  };
+  document.getElementById("close-mark-paid-btn")?.addEventListener("click", closeMarkPaidModal);
+  markPaidModal?.addEventListener("click", (event) => {
+    if (event.target === markPaidModal) {
+      closeMarkPaidModal();
+    }
+  });
+  document.getElementById("mark-paid-tabs")?.addEventListener("click", (event) => {
+    const tabBtn = event.target.closest("[data-pay-tab]");
+    if (!tabBtn) {
+      return;
+    }
+    state.activeMarkPaidMode = tabBtn.dataset.payTab;
+    document.querySelectorAll("#mark-paid-tabs [data-pay-tab]").forEach((b) => {
+      b.classList.toggle("is-active", b === tabBtn);
+    });
+    const isUpi = state.activeMarkPaidMode === "UPI_UTR";
+    document.getElementById("mark-paid-upi-fields")?.classList.toggle("is-hidden", !isUpi);
+    const confirmLbl = document.getElementById("confirm-mark-paid-label");
+    if (confirmLbl) {
+      confirmLbl.textContent = isUpi ? "Confirm UPI Paid" : "Confirm Cash Paid";
+    }
+  });
+  const markUtrInput = document.getElementById("mark-paid-utr-input");
+  markUtrInput?.addEventListener("input", () => {
+    markUtrInput.value = markUtrInput.value.replace(/\D/g, "").slice(0, 12);
+  });
+  document.getElementById("mark-paid-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!state.activeMarkPaidBillId) {
+      return;
+    }
+    const confirmBtn = document.getElementById("confirm-mark-paid-btn");
+    const payload =
+      state.activeMarkPaidMode === "UPI_UTR"
+        ? {
+            payment_mode: "UPI_UTR",
+            utr_number: markUtrInput?.value.trim() || "",
+            payment_app: document.getElementById("mark-paid-app-select")?.value || "PhonePe",
+            paid_to_upi_id: document.getElementById("mark-paid-upi-select")?.value || "",
+          }
+        : { payment_mode: "CASH" };
+
+    if (payload.payment_mode === "UPI_UTR" && !/^\d{12}$/.test(payload.utr_number)) {
+      showToast("Enter an exact 12-digit numeric UTR.", "error");
+      return;
+    }
+
+    confirmBtn.disabled = true;
     try {
-      const mode = state.enableOnlinePayment ? "UPI" : "CASH";
-      await markBillPaid(billId, mode);
-      showToast("Bill marked as PAID.", "success");
-      await loadMonthlyLedger(state.selectedMonth);
+      await markBillPaid(state.activeMarkPaidBillId, payload);
+      clearAllDisplayCaches();
+      showToast(`Bill marked PAID via ${payload.payment_mode === "UPI_UTR" ? "UPI" : "Cash"}.`, "success");
+      closeMarkPaidModal();
+      await Promise.all([
+        loadMonthlyLedger(state.selectedMonth, state.ledgerPage),
+        loadPendingUpiPayments(state.pendingUpiPage),
+      ]);
     } catch (error) {
       showToast(error.message, "error");
-      btn.disabled = false;
+    } finally {
+      confirmBtn.disabled = false;
+    }
+  });
+
+  // Pending UPI Queue Approve / Reject / Copy UTR
+  const rejectModal = document.getElementById("reject-utr-modal");
+  const closeRejectModal = () => {
+    rejectModal?.classList.remove("is-open");
+    rejectModal?.setAttribute("aria-hidden", "true");
+    state.activeRejectPaymentId = null;
+  };
+  document.getElementById("close-reject-utr-btn")?.addEventListener("click", closeRejectModal);
+  rejectModal?.addEventListener("click", (event) => {
+    if (event.target === rejectModal) {
+      closeRejectModal();
+    }
+  });
+  rejectModal?.querySelectorAll("[data-reject-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const inp = document.getElementById("reject-reason-input");
+      if (inp) {
+        inp.value = btn.dataset.rejectPreset || "";
+      }
+    });
+  });
+
+  document.getElementById("pending-payments-list")?.addEventListener("click", async (event) => {
+    const copyBtn = event.target.closest("[data-copy-utr]");
+    if (copyBtn) {
+      const utr = copyBtn.dataset.copyUtr || "";
+      try {
+        await copyTextToClipboard(utr);
+        showToast(`Copied UTR: ${utr}`, "success");
+      } catch {
+        showToast("Could not copy UTR.", "error");
+      }
+      return;
+    }
+
+    const approveBtn = event.target.closest("[data-approve-payment]");
+    if (approveBtn) {
+      const paymentId = Number(approveBtn.dataset.approvePayment);
+      approveBtn.disabled = true;
+      try {
+        await approveUpiPayment(paymentId);
+        clearAllDisplayCaches();
+        showToast("UPI payment approved & bill marked PAID.", "success");
+        await Promise.all([
+          loadPendingUpiPayments(state.pendingUpiPage),
+          loadMonthlyLedger(state.selectedMonth, state.ledgerPage),
+        ]);
+      } catch (error) {
+        showToast(error.message, "error");
+        approveBtn.disabled = false;
+      }
+      return;
+    }
+
+    const rejectBtn = event.target.closest("[data-reject-payment]");
+    if (rejectBtn) {
+      const paymentId = Number(rejectBtn.dataset.rejectPayment);
+      const item = state.pendingUpiItems.find((p) => Number(p.id) === paymentId);
+      state.activeRejectPaymentId = paymentId;
+      const metaEl = document.getElementById("reject-utr-meta");
+      if (metaEl && item) {
+        metaEl.textContent = `${item.boarder_name} • Room ${item.room_no} • UTR ${item.utr_number}`;
+      }
+      const inp = document.getElementById("reject-reason-input");
+      if (inp) {
+        inp.value = "";
+      }
+      rejectModal?.classList.add("is-open");
+      rejectModal?.setAttribute("aria-hidden", "false");
+    }
+  });
+
+  document.getElementById("reject-utr-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!state.activeRejectPaymentId) {
+      return;
+    }
+    const reason = document.getElementById("reject-reason-input")?.value.trim() || "";
+    if (!reason) {
+      showToast("Please provide a short rejection reason.", "warning");
+      return;
+    }
+    const confirmBtn = document.getElementById("confirm-reject-utr-btn");
+    confirmBtn.disabled = true;
+    try {
+      await rejectUpiPayment(state.activeRejectPaymentId, reason);
+      clearAllDisplayCaches();
+      showToast("UPI UTR rejected; student can resubmit.", "info");
+      closeRejectModal();
+      await Promise.all([
+        loadPendingUpiPayments(state.pendingUpiPage),
+        loadMonthlyLedger(state.selectedMonth, state.ledgerPage),
+      ]);
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      confirmBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("pending-upi-prev-btn")?.addEventListener("click", () => {
+    if (state.pendingUpiPage > 1) {
+      loadPendingUpiPayments(state.pendingUpiPage - 1);
+    }
+  });
+  document.getElementById("pending-upi-next-btn")?.addEventListener("click", () => {
+    if (state.pendingUpiPage < state.pendingUpiTotalPages) {
+      loadPendingUpiPayments(state.pendingUpiPage + 1);
     }
   });
 
@@ -1012,7 +1602,8 @@ function bindEvents() {
 
   function getBulkQueueBills() {
     const filter = document.getElementById("wa-bulk-filter")?.value || "PENDING";
-    return state.bills.filter((b) => {
+    const sourceBills = state.monthAllBills.length ? state.monthAllBills : state.bills;
+    return sourceBills.filter((b) => {
       if (!b.whatsapp_link) {
         return false;
       }
@@ -1119,7 +1710,8 @@ function bindEvents() {
   document.getElementById("wa-bulk-filter")?.addEventListener("change", renderBulkQueue);
 
   function triggerSingleBillWhatsapp(billId) {
-    const bill = state.bills.find((b) => Number(b.id) === Number(billId));
+    const sourceBills = state.monthAllBills.length ? state.monthAllBills : state.bills;
+    const bill = sourceBills.find((b) => Number(b.id) === Number(billId));
     if (!bill || !bill.whatsapp_link) {
       return;
     }
@@ -1145,8 +1737,8 @@ function bindEvents() {
 
   document.getElementById("export-csv-btn")?.addEventListener("click", async () => {
     try {
-      await exportMonthlyCsv(state.selectedMonth);
-      showToast(`Exported CSV for ${state.selectedMonth}.`, "success");
+      await exportMonthlyCsv(state.selectedMonth, getLedgerFilterParams());
+      showToast(`Exported full filtered CSV for ${state.selectedMonth}.`, "success");
     } catch (error) {
       showToast(error.message || "Could not export CSV.", "error");
     }
@@ -1168,6 +1760,11 @@ function bindEvents() {
     if (event.target === boardersModal) {
       closeBoardersModal();
     }
+  });
+
+  document.getElementById("show-movedout-checkbox")?.addEventListener("change", (event) => {
+    state.includeMovedOutInModal = Boolean(event.target.checked);
+    renderModalBoardersList();
   });
 
   document.getElementById("new-boarder-reset-btn")?.addEventListener("click", resetBoarderForm);
@@ -1198,11 +1795,14 @@ function bindEvents() {
   document.getElementById("boarder-crud-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const pinVal = document.getElementById("boarder-pin-input").value.trim();
+    const joinVal = document.getElementById("boarder-join-input").value || "";
     const payload = {
-      name: document.getElementById("boarder-name-input").value.trim(),
+      name: toTitleCase(document.getElementById("boarder-name-input").value),
       phone: document.getElementById("boarder-phone-input").value.trim(),
       guardian_phone: document.getElementById("boarder-guardian-input").value.trim(),
       room_id: Number(document.getElementById("boarder-room-select").value),
+      security_deposit: Number(document.getElementById("boarder-deposit-input").value || 0),
+      join_date: joinVal,
       food_opt_in: document.getElementById("boarder-food-checkbox").checked,
     };
 
@@ -1223,8 +1823,9 @@ function bindEvents() {
         await createBoarder(payload);
         showToast("New boarder added successfully.", "success");
       }
+      clearAllDisplayCaches();
       await loadRoomsAndBoarders();
-      await loadMonthlyLedger(state.selectedMonth);
+      await loadMonthlyLedger(state.selectedMonth, state.ledgerPage);
       resetBoarderForm();
     } catch (error) {
       showToast(error.message, "error");
@@ -1237,12 +1838,218 @@ function bindEvents() {
     }
     try {
       await deactivateBoarder(state.editingBoarderId);
+      clearAllDisplayCaches();
       showToast("Boarder deactivated.", "info");
       await loadRoomsAndBoarders();
-      await loadMonthlyLedger(state.selectedMonth);
+      await loadMonthlyLedger(state.selectedMonth, state.ledgerPage);
       resetBoarderForm();
     } catch (error) {
       showToast(error.message, "error");
+    }
+  });
+
+  // Move-out Final Settlement Modal
+  const moveoutModal = document.getElementById("moveout-modal");
+  const closeMoveoutModal = () => {
+    moveoutModal?.classList.remove("is-open");
+    moveoutModal?.setAttribute("aria-hidden", "true");
+  };
+  document.getElementById("close-moveout-modal-btn")?.addEventListener("click", closeMoveoutModal);
+  moveoutModal?.addEventListener("click", (event) => {
+    if (event.target === moveoutModal) {
+      closeMoveoutModal();
+    }
+  });
+
+  function renderMoveoutPreview(settlement) {
+    state.moveoutSettlement = settlement;
+    document.getElementById("moveout-deposit-val").textContent = formatInr(settlement.security_deposit);
+    document.getElementById("moveout-dues-val").textContent = formatInr(settlement.unpaid_dues);
+    const banner = document.getElementById("moveout-net-banner");
+    const lbl = document.getElementById("moveout-net-label");
+    const amt = document.getElementById("moveout-net-amount");
+    const hasPayable = Number(settlement.net_payable || 0) > 0;
+    banner?.classList.toggle("is-payable", hasPayable);
+    lbl.textContent = hasPayable ? "Net Balance Payable by Boarder" : "Net Refund to Boarder";
+    amt.textContent = formatInr(hasPayable ? settlement.net_payable : settlement.net_refund);
+  }
+
+  async function refreshMoveoutPreview(boarderId) {
+    const deductions = Number(document.getElementById("moveout-deductions-input")?.value || 0);
+    const res = await fetchBoarderSettlement(boarderId, deductions);
+    state.moveoutBoarder = res.boarder;
+    document.getElementById("moveout-boarder-meta").textContent =
+      `${res.boarder.name} • Room ${res.boarder.room_no} (+91 ${res.boarder.phone})`;
+    renderMoveoutPreview(res.settlement);
+  }
+
+  document.getElementById("boarder-moveout-btn")?.addEventListener("click", async () => {
+    if (!state.editingBoarderId) {
+      return;
+    }
+    try {
+      document.getElementById("moveout-deductions-input").value = "0";
+      document.getElementById("moveout-note-input").value = "";
+      document.getElementById("moveout-date-input").value = new Date().toISOString().slice(0, 10);
+      document.getElementById("moveout-settle-dues-checkbox").checked = true;
+      await refreshMoveoutPreview(state.editingBoarderId);
+      moveoutModal?.classList.add("is-open");
+      moveoutModal?.setAttribute("aria-hidden", "false");
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  });
+
+  document.getElementById("moveout-deductions-input")?.addEventListener("input", () => {
+    if (state.editingBoarderId) {
+      refreshMoveoutPreview(state.editingBoarderId).catch(() => {});
+    }
+  });
+
+  document.getElementById("moveout-settlement-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!state.editingBoarderId) {
+      return;
+    }
+    const finalizeBtn = document.getElementById("finalize-moveout-btn");
+    finalizeBtn.disabled = true;
+    try {
+      const res = await moveoutBoarder(state.editingBoarderId, {
+        moveout_date: document.getElementById("moveout-date-input").value,
+        extra_deductions: Number(document.getElementById("moveout-deductions-input").value || 0),
+        deposit_note: document.getElementById("moveout-note-input").value.trim(),
+        settle_pending_bills: document.getElementById("moveout-settle-dues-checkbox").checked,
+      });
+      state.moveoutBoarder = res.boarder;
+      state.moveoutSettlement = res.settlement;
+      renderMoveoutPreview(res.settlement);
+      clearAllDisplayCaches();
+      showToast(res.message || "Move-out finalized.", "success");
+      await loadRoomsAndBoarders();
+      await loadMonthlyLedger(state.selectedMonth, state.ledgerPage);
+      resetBoarderForm();
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      finalizeBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("moveout-pdf-btn")?.addEventListener("click", async () => {
+    if (!state.moveoutBoarder || !state.moveoutSettlement) {
+      return;
+    }
+    try {
+      const filename = await downloadSettlementReceiptPdf(
+        state.moveoutBoarder,
+        state.moveoutSettlement,
+        state.pgName
+      );
+      showToast(`Downloaded ${filename}`, "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  });
+
+  document.getElementById("boarder-settlement-pdf-btn")?.addEventListener("click", async () => {
+    if (!state.editingBoarderId) {
+      return;
+    }
+    try {
+      const res = await fetchBoarderSettlement(state.editingBoarderId, 0);
+      const filename = await downloadSettlementReceiptPdf(res.boarder, res.settlement, state.pgName);
+      showToast(`Downloaded ${filename}`, "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  });
+
+  // Audit Logs Modal
+  const auditModal = document.getElementById("audit-modal");
+  const closeAuditModal = () => {
+    auditModal?.classList.remove("is-open");
+    auditModal?.setAttribute("aria-hidden", "true");
+  };
+  document.getElementById("open-audit-modal-btn")?.addEventListener("click", () => {
+    auditModal?.classList.add("is-open");
+    auditModal?.setAttribute("aria-hidden", "false");
+    loadAuditLogs(1);
+  });
+  document.getElementById("close-audit-modal-btn")?.addEventListener("click", closeAuditModal);
+  auditModal?.addEventListener("click", (event) => {
+    if (event.target === auditModal) {
+      closeAuditModal();
+    }
+  });
+  document.getElementById("audit-filter-search")?.addEventListener(
+    "input",
+    debounce(() => loadAuditLogs(1), 300)
+  );
+  ["audit-filter-action", "audit-filter-month", "audit-filter-start", "audit-filter-end"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", () => loadAuditLogs(1));
+  });
+  document.getElementById("audit-prev-btn")?.addEventListener("click", () => {
+    if (state.auditPage > 1) {
+      loadAuditLogs(state.auditPage - 1);
+    }
+  });
+  document.getElementById("audit-next-btn")?.addEventListener("click", () => {
+    if (state.auditPage < state.auditTotalPages) {
+      loadAuditLogs(state.auditPage + 1);
+    }
+  });
+
+  // Maintenance Tickets Modal
+  const ticketsModal = document.getElementById("tickets-modal");
+  const closeTicketsModal = () => {
+    ticketsModal?.classList.remove("is-open");
+    ticketsModal?.setAttribute("aria-hidden", "true");
+  };
+  document.getElementById("open-tickets-modal-btn")?.addEventListener("click", () => {
+    ticketsModal?.classList.add("is-open");
+    ticketsModal?.setAttribute("aria-hidden", "false");
+    loadAdminTickets(1);
+  });
+  document.getElementById("close-tickets-modal-btn")?.addEventListener("click", closeTicketsModal);
+  ticketsModal?.addEventListener("click", (event) => {
+    if (event.target === ticketsModal) {
+      closeTicketsModal();
+    }
+  });
+  document.getElementById("ticket-filter-search")?.addEventListener(
+    "input",
+    debounce(() => loadAdminTickets(1), 300)
+  );
+  ["ticket-filter-floor", "ticket-filter-status"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", () => loadAdminTickets(1));
+  });
+  document.getElementById("tickets-prev-btn")?.addEventListener("click", () => {
+    if (state.ticketPage > 1) {
+      loadAdminTickets(state.ticketPage - 1);
+    }
+  });
+  document.getElementById("tickets-next-btn")?.addEventListener("click", () => {
+    if (state.ticketPage < state.ticketTotalPages) {
+      loadAdminTickets(state.ticketPage + 1);
+    }
+  });
+  document.getElementById("admin-tickets-list")?.addEventListener("click", async (event) => {
+    const btn = event.target.closest("[data-save-ticket]");
+    if (!btn) {
+      return;
+    }
+    const card = btn.closest(".ticket-card");
+    const ticketId = Number(btn.dataset.saveTicket);
+    const status = card?.querySelector("[data-ticket-status]")?.value || "OPEN";
+    const admin_note = card?.querySelector("[data-ticket-note]")?.value.trim() || "";
+    btn.disabled = true;
+    try {
+      await updateAdminTicket(ticketId, { status, admin_note });
+      showToast(`Ticket #${ticketId} updated to ${status}.`, "success");
+      await loadAdminTickets(state.ticketPage);
+    } catch (error) {
+      showToast(error.message, "error");
+      btn.disabled = false;
     }
   });
 
@@ -1296,6 +2103,74 @@ function bindEvents() {
   });
 }
 
+function updateNavTicketsBadge(openCount) {
+  state.openTicketsCount = Number(openCount || 0);
+  const lbl = document.getElementById("nav-tickets-label");
+  if (lbl) {
+    lbl.textContent = state.openTicketsCount > 0 ? `Tickets (${state.openTicketsCount})` : "Tickets";
+  }
+}
+
+function applyAdminBootstrapData(data) {
+  if (!data) {
+    return;
+  }
+  if (data.config) {
+    state.enableOnlinePayment = Boolean(data.config.ENABLE_ONLINE_PAYMENT);
+    if (data.config.PG_NAME) {
+      state.pgName = data.config.PG_NAME;
+      document.getElementById("admin-pg-name").textContent = data.config.PG_NAME;
+    }
+  }
+  if (data.payments_config) {
+    state.enableUpiUtr = Boolean(data.payments_config.enable_upi_utr);
+    state.upiIds = Array.isArray(data.payments_config.upi_ids) ? data.payments_config.upi_ids : [];
+    const onlineSection = document.getElementById("online-payment-controls");
+    if (onlineSection) {
+      onlineSection.classList.toggle("is-hidden", !state.enableUpiUtr);
+    }
+    const markUpiSelect = document.getElementById("mark-paid-upi-select");
+    const markUpiWrap = document.getElementById("mark-paid-upi-wrap");
+    if (markUpiSelect && markUpiWrap) {
+      markUpiSelect.innerHTML = "";
+      state.upiIds.forEach((id) => {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = id;
+        markUpiSelect.appendChild(opt);
+      });
+      markUpiWrap.classList.toggle("is-hidden", state.upiIds.length === 0);
+    }
+  }
+
+  state.rooms = data.rooms || [];
+  state.boarders = data.boarders || [];
+  state.allBoarders = data.all_boarders || data.boarders || [];
+  state.bills = data.items || data.bills || [];
+  state.ledgerTotal = Number(data.total ?? state.bills.length);
+  state.ledgerTotalPages = Number(data.total_pages || 1);
+  state.monthAllBills = data.month_room_bills || state.bills;
+  state.expenses = data.expenses || [];
+  state.summary = data.summary || state.summary;
+
+  if (data.pending_upi_count !== undefined) {
+    state.pendingUpiTotal = Number(data.pending_upi_count || 0);
+  }
+  if (data.open_tickets_count !== undefined) {
+    updateNavTicketsBadge(data.open_tickets_count);
+  }
+
+  renderRoomFilterOptions();
+  renderRoomUtilityInputs();
+  renderModalBoardersList();
+  populateModalRoomSelect();
+  renderKpis();
+  renderLedgerTable();
+  renderExpensesList();
+  syncRoomUtilityInputsFromBills();
+  renderPendingUpiQueue();
+}
+
 async function initAdminDashboard() {
   if (!ensureAdminSession()) {
     return;
@@ -1308,26 +2183,51 @@ async function initAdminDashboard() {
 
   bindEvents();
 
-  try {
-    const config = await fetchConfig();
-    state.enableOnlinePayment = Boolean(config.ENABLE_ONLINE_PAYMENT);
-    if (config.PG_NAME) {
-      document.getElementById("admin-pg-name").textContent = config.PG_NAME;
-    }
-    const onlineSection = document.getElementById("online-payment-controls");
-    if (onlineSection) {
-      onlineSection.classList.toggle("is-hidden", !state.enableOnlinePayment);
-    }
-  } catch {
-    state.enableOnlinePayment = false;
+  const syncBadge = document.getElementById("admin-sync-badge");
+  const cached = readDisplayCache("admin", "admin", state.selectedMonth);
+  if (cached?.data) {
+    applyAdminBootstrapData(cached.data);
   }
+  syncBadge?.classList.remove("is-hidden");
 
   try {
-    await loadRoomsAndBoarders();
-    await loadMonthlyLedger(state.selectedMonth);
+    const fresh = await fetchAdminBootstrap(state.selectedMonth, {
+      page: 1,
+      limit: state.ledgerLimit,
+    });
+    applyAdminBootstrapData(fresh);
+    writeDisplayCache("admin", "admin", state.selectedMonth, fresh);
+    if (Number(fresh.pending_upi_count || 0) > 0) {
+      await loadPendingUpiPayments(1);
+    }
   } catch (error) {
-    showToast(error.message, "error");
+    // Fallback cleanly to legacy endpoints if bootstrap route is unavailable
+    try {
+      const [config, payCfg] = await Promise.all([fetchConfig(), fetchPaymentsConfig()]);
+      state.enableOnlinePayment = Boolean(config.ENABLE_ONLINE_PAYMENT);
+      state.enableUpiUtr = Boolean(payCfg.enable_upi_utr);
+      state.upiIds = Array.isArray(payCfg.upi_ids) ? payCfg.upi_ids : [];
+      if (config.PG_NAME) {
+        state.pgName = config.PG_NAME;
+        document.getElementById("admin-pg-name").textContent = config.PG_NAME;
+      }
+      await Promise.all([
+        loadRoomsAndBoarders(),
+        loadMonthlyLedger(state.selectedMonth),
+        loadPendingUpiPayments(1),
+      ]);
+    } catch {
+      showToast(error.message, "error");
+    }
+  } finally {
+    syncBadge?.classList.add("is-hidden");
   }
+
+  window.setInterval(() => {
+    if (document.visibilityState === "visible") {
+      loadPendingUpiPayments(state.pendingUpiPage);
+    }
+  }, 60000);
 }
 
 document.addEventListener("DOMContentLoaded", initAdminDashboard);

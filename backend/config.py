@@ -1,5 +1,5 @@
 # Loads .env variables and defines core application configuration and feature flags.
-# Reads all sensitive credentials strictly from environment variables with zero hardcoded secrets.
+# Reads all sensitive credentials, UPI handles, and WhatsApp contacts strictly from env vars.
 import os
 from pathlib import Path
 import secrets
@@ -32,8 +32,17 @@ class Config:
 
     BILL_DUE_DAY = int(os.getenv("BILL_DUE_DAY", "7"))
     PAYMENT_UNDO_WINDOW_MINUTES = int(os.getenv("PAYMENT_UNDO_WINDOW_MINUTES", "15"))
-    UPI_ID = os.getenv("UPI_ID", "").strip()
-    UPI_PAYEE_NAME = os.getenv("UPI_PAYEE_NAME", "Santi Villa").strip()
+
+    # Cash-first + optional UPI 12-digit UTR configuration (zero hardcoded real numbers/IDs)
+    ENABLE_UPI_UTR = os.getenv("ENABLE_UPI_UTR", "true").lower() == "true"
+    OWNER_WHATSAPP_NUMBER = os.getenv("OWNER_WHATSAPP_NUMBER", "").strip()
+    _pg_upi_raw = os.getenv("PG_UPI_IDS", os.getenv("UPI_ID", "")).strip()
+    PG_UPI_IDS = [handle.strip() for handle in _pg_upi_raw.split(",") if handle.strip()]
+    PG_UPI_NAME = os.getenv("PG_UPI_NAME", "Santi Villa PG").strip()
+    PG_UPI_ACCOUNT_NAME = os.getenv("PG_UPI_ACCOUNT_NAME", "").strip()
+
+    UPI_ID = PG_UPI_IDS[0] if PG_UPI_IDS else ""
+    UPI_PAYEE_NAME = PG_UPI_NAME
 
     _cors_raw = os.getenv(
         "CORS_ORIGINS",
@@ -44,5 +53,6 @@ class Config:
         CORS_ORIGINS.append(_render_url)
 
     PG_NAME = "Santi Villa"
+    APP_VERSION = "v2.0"
     ENABLE_ONLINE_PAYMENT = False
     DEFAULT_PAYMENT_MODE = "CASH"

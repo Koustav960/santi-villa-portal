@@ -22,15 +22,18 @@ def create_room(
     return get_room_by_id(room_id)
 
 
-def get_all_rooms() -> list[dict]:
+def get_all_rooms(cursor=None) -> list[dict]:
     """Return all rooms ordered numerically then lexicographically by room_no."""
     query = f"""
         {_ROOM_SELECT}
         ORDER BY CAST(room_no AS UNSIGNED), room_no
     """
-    with get_db_cursor() as cursor:
+    if cursor is not None:
         cursor.execute(query)
         return cursor.fetchall()
+    with get_db_cursor() as own_cursor:
+        own_cursor.execute(query)
+        return own_cursor.fetchall()
 
 
 def get_room_by_id(room_id: int) -> dict | None:

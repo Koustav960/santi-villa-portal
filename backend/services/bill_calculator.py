@@ -4,10 +4,12 @@ from decimal import Decimal, ROUND_HALF_UP
 
 try:
     from config import Config
-    from models import bill_model, boarder_model, room_model
+    from db import get_db_transaction
+    from models import audit_model, bill_model, boarder_model, room_model
 except ImportError:
     from backend.config import Config
-    from backend.models import bill_model, boarder_model, room_model
+    from backend.db import get_db_transaction
+    from backend.models import audit_model, bill_model, boarder_model, room_model
 
 
 def _to_decimal(value) -> Decimal:
@@ -145,6 +147,22 @@ def calculate_room_bills(
     return calculated_bills
 
 
+def _bill_audit_snapshot(bill: dict | None) -> dict | None:
+    """Build a compact audit snapshot dict for monthly_bills records."""
+    if not bill:
+        return None
+    return {
+        "billing_month": bill.get("billing_month"),
+        "rent": float(bill.get("rent") or 0),
+        "electricity_share": float(bill.get("electricity_share") or 0),
+        "water_share": float(bill.get("water_share") or 0),
+        "food_charge": float(bill.get("food_charge") or 0),
+        "previous_due": float(bill.get("previous_due") or 0),
+        "total_amount": float(bill.get("total_amount") or 0),
+        "status": str(bill.get("status") or "PENDING"),
+    }
+
+
 def calculate_and_save_room_bills(
     room_id: int,
     billing_month: str,
@@ -152,8 +170,10 @@ def calculate_and_save_room_bills(
     room_water: float,
     monthly_food_rate: float,
     custom_overrides: dict | None = None,
+    actor_role: str = "ADMIN",
+    actor_id: str = "admin",
 ) -> list[dict]:
-    """Calculate room bills and persist them via bill_model.upsert_monthly_bill."""
+    """Calculate room bills and persist them atomically with FOR UPDATE locking and audit logs."""
     calculated = calculate_room_bills(
         room_id=room_id,
         billing_month=billing_month,
@@ -162,26 +182,46 @@ def calculate_and_save_room_bills(
         monthly_food_rate=monthly_food_rate,
         custom_overrides=custom_overrides,
     )
-    saved_bills: list[dict] = []
-    for item in calculated:
-        existing = bill_model.get_bill_by_boarder_and_month(item["boarder_id"], item["billing_month"])
-        if existing is not None and str(existing.get("status", "")).upper() == "PAID":
-            # Never overwrite an already settled PAID bill on room re-calculation.
-            existing["_locked_paid"] = True
-            saved_bills.append(existing)
-            continue
+    if not calculated:
+        return []
 
-        saved = bill_model.upsert_monthly_bill(
-            boarder_id=item["boarder_id"],
-            billing_month=item["billing_month"],
-            rent=item["rent"],
-            electricity_share=item["electricity_share"],
-            water_share=item["water_share"],
-            food_charge=item["food_charge"],
-            previous_due=item["previous_due"],
-            total_amount=item["total_amount"],
-            status=item["status"],
-            payment_mode=item["payment_mode"],
-        )
-        saved_bills.append(saved)
+    saved_bills: list[dict] = []
+    with get_db_transaction() as cursor:
+        for item in calculated:
+            existing = bill_model.get_bill_by_boarder_and_month(
+                item["boarder_id"],
+                item["billing_month"],
+                cursor=cursor,
+                for_update=True,
+            )
+            if existing is not None and str(existing.get("status", "")).upper() == "PAID":
+                # Never overwrite an already settled PAID bill on room re-calculation.
+                existing["_locked_paid"] = True
+                saved_bills.append(existing)
+                continue
+
+            saved = bill_model.upsert_monthly_bill(
+                boarder_id=item["boarder_id"],
+                billing_month=item["billing_month"],
+                rent=item["rent"],
+                electricity_share=item["electricity_share"],
+                water_share=item["water_share"],
+                food_charge=item["food_charge"],
+                previous_due=item["previous_due"],
+                total_amount=item["total_amount"],
+                status=item["status"],
+                payment_mode=item["payment_mode"],
+                cursor=cursor,
+            )
+            audit_model.log_audit_event(
+                actor_role=actor_role,
+                actor_id=actor_id,
+                action="BILL_GENERATED",
+                target_table="monthly_bills",
+                target_id=int(saved["id"]),
+                old_value=_bill_audit_snapshot(existing),
+                new_value=_bill_audit_snapshot(saved),
+                cursor=cursor,
+            )
+            saved_bills.append(saved)
     return saved_bills

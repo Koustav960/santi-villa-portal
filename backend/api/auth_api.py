@@ -45,7 +45,8 @@ def _normalize_phone(phone: str) -> str:
 def _sanitize_boarder(boarder: dict) -> dict:
     """Return a JSON-safe boarder payload without exposing the secret pin_code."""
     created_at = boarder.get("created_at")
-    joining_date = boarder.get("joining_date")
+    joining_date = boarder.get("join_date") or boarder.get("joining_date")
+    moveout_date = boarder.get("moveout_date")
     return {
         "id": int(boarder["id"]),
         "name": boarder["name"],
@@ -56,7 +57,12 @@ def _sanitize_boarder(boarder: dict) -> dict:
         "food_opt_in": bool(boarder["food_opt_in"]),
         "guardian_phone": boarder.get("guardian_phone") or "",
         "joining_date": joining_date.isoformat() if hasattr(joining_date, "isoformat") else joining_date,
+        "join_date": joining_date.isoformat() if hasattr(joining_date, "isoformat") else joining_date,
+        "moveout_date": moveout_date.isoformat() if hasattr(moveout_date, "isoformat") else moveout_date,
+        "moveout_status": str(boarder.get("moveout_status") or "ACTIVE"),
         "security_deposit": float(boarder.get("security_deposit") or 0),
+        "deposit_refunded": float(boarder.get("deposit_refunded") or 0),
+        "deposit_note": boarder.get("deposit_note") or "",
         "is_active": bool(boarder["is_active"]),
         "created_at": created_at.isoformat() if hasattr(created_at, "isoformat") else created_at,
     }

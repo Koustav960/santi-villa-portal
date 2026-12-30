@@ -1,19 +1,48 @@
-// Powers the mobile-first Student Portal with live bills, Change PIN, PWA install, and PDF receipts.
-// Fetches config and boarder bills via js/api/*.js without any hardcoded dummy records.
+// Powers the mobile-first Student Portal with Cash-first + 12-digit UPI UTR, tickets, and PDF receipts.
+// Fetches config, bills, payments config, settlement, and tickets strictly via js/api/*.js.
 import { changeStudentPin, fetchConfig } from "../api/authApi.js";
-import { fetchStudentBills, submitBillUtr } from "../api/billApi.js";
+import {
+  fetchPaymentsConfig,
+  fetchStudentBills,
+  fetchStudentBootstrap,
+  submitStudentUpiUtr,
+} from "../api/billApi.js";
+import { clearAllDisplayCaches, readDisplayCache, writeDisplayCache } from "../api/cacheHelper.js";
+import { fetchBoarderSettlement } from "../api/boarderApi.js";
+import { createTicket, fetchMyTickets } from "../api/ticketApi.js";
 import { initIcons, initPwaInstall, initTiltEffects, showToast } from "./effects3d.js";
-import { printBillReceipt } from "./receiptPdf.js";
+import { downloadSettlementReceiptPdf, printBillReceipt } from "./receiptPdf.js";
 
 const state = {
   pgName: "Santi Villa",
-  enableOnlinePayment: false,
-  upiId: "",
-  upiPayeeName: "Santi Villa",
+  enableUpiUtr: true,
+  upiIds: [],
+  upiName: "Santi Villa PG",
+  upiAccountName: "",
   boarder: null,
   currentBill: null,
   bills: [],
+  historyPage: 1,
+  historyLimit: 10,
+  historyTotal: 0,
+  historyTotalPages: 1,
+  historyStatus: "ALL",
+  historySearch: "",
+  tickets: [],
+  ticketPage: 1,
+  ticketLimit: 10,
+  ticketTotal: 0,
+  ticketTotalPages: 1,
+  ticketStatus: "ALL",
 };
+
+function debounce(fn, delayMs = 300) {
+  let timer = null;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), delayMs);
+  };
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -60,6 +89,21 @@ function getStudentSession() {
   }
 }
 
+async function copyText(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.className = "sr-only";
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand("copy");
+  ta.remove();
+}
+
 function renderStudentHeader() {
   const pgEl = document.getElementById("student-pg-name");
   const metaEl = document.getElementById("student-header-meta");
@@ -72,9 +116,13 @@ function renderStudentHeader() {
 
   if (state.boarder) {
     const roomEl = document.getElementById("profile-room");
+    const depEl = document.getElementById("profile-deposit");
     const foodEl = document.getElementById("profile-food");
     if (roomEl) {
       roomEl.textContent = `Room ${state.boarder.room_no} (${state.boarder.floor === "1st Floor" ? "1st Fl" : "GF"})`;
+    }
+    if (depEl) {
+      depEl.textContent = formatInr(state.boarder.security_deposit || 0);
     }
     if (foodEl) {
       foodEl.textContent = state.boarder.food_opt_in ? "Opted In" : "Opted Out";
@@ -82,38 +130,132 @@ function renderStudentHeader() {
   }
 }
 
+function renderUpiConfigUi() {
+  const handlesList = document.getElementById("upi-handles-list");
+  const hintEl = document.getElementById("upi-account-hint");
+  const paidToWrap = document.getElementById("upi-paid-to-wrap");
+  const paidToSelect = document.getElementById("upi-paid-to-select");
+
+  if (handlesList) {
+    if (state.upiIds.length) {
+      handlesList.innerHTML = state.upiIds
+        .map(
+          (id) => `
+          <button type="button" class="upi-copy-chip" data-copy-upi="${escapeHtml(id)}">
+            <span>${escapeHtml(id)}</span>
+            <i data-lucide="copy" class="icon-sm"></i>
+          </button>
+        `
+        )
+        .join("");
+    } else {
+      handlesList.innerHTML = '<span class="boarder-cell-sub">Ask Admin for official PG UPI ID before paying.</span>';
+    }
+  }
+
+  if (hintEl) {
+    if (state.upiAccountName) {
+      hintEl.textContent = `Recipient Name: ${state.upiAccountName} (${state.upiName})`;
+      hintEl.classList.remove("is-hidden");
+    } else {
+      hintEl.classList.add("is-hidden");
+    }
+  }
+
+  if (paidToSelect && paidToWrap) {
+    paidToSelect.innerHTML = "";
+    state.upiIds.forEach((id) => {
+      const opt = document.createElement("option");
+      opt.value = id;
+      opt.textContent = id;
+      paidToSelect.appendChild(opt);
+    });
+    paidToWrap.classList.toggle("is-hidden", state.upiIds.length === 0);
+  }
+  initIcons();
+}
+
 function renderPaymentInfoBox(bill) {
   const cashBox = document.getElementById("cash-payment-box");
-  const upiBox = document.getElementById("upi-payment-container");
-  if (!cashBox || !upiBox) {
+  const titleEl = document.getElementById("cash-payment-title");
+  const descEl = document.getElementById("cash-payment-desc");
+  const rejectedBox = document.getElementById("upi-rejected-banner");
+  const rejectedReasonEl = document.getElementById("upi-rejected-reason");
+  const pendingBox = document.getElementById("upi-pending-banner");
+  const pendingDetailsEl = document.getElementById("upi-pending-details");
+  const waProofBtn = document.getElementById("send-wa-proof-btn");
+  const upiToggleWrap = document.getElementById("upi-toggle-wrap");
+
+  if (!cashBox || !rejectedBox || !pendingBox || !upiToggleWrap) {
     return;
   }
 
-  const isPaid = bill && String(bill.status).toUpperCase() === "PAID";
-  if (state.enableOnlinePayment && !isPaid) {
+  if (!bill) {
     cashBox.classList.add("is-hidden");
-    upiBox.classList.remove("is-hidden");
-    const infoEl = document.getElementById("upi-payee-info");
-    if (infoEl && state.upiId) {
-      infoEl.textContent = `Pay ${formatInr(bill?.total_amount || 0)} to UPI ID: ${state.upiId} and enter UTR below.`;
+    rejectedBox.classList.add("is-hidden");
+    pendingBox.classList.add("is-hidden");
+    upiToggleWrap.classList.add("is-hidden");
+    return;
+  }
+
+  const status = String(bill.status || "PENDING").toUpperCase();
+  const isPaid = status === "PAID";
+  const isPendingVerif = status === "PENDING_VERIFICATION";
+  const latestPay = bill.latest_payment || null;
+  const isRejected = !isPaid && !isPendingVerif && latestPay && String(latestPay.status).toUpperCase() === "REJECTED";
+
+  cashBox.classList.remove("is-hidden");
+  cashBox.classList.toggle("is-settled", isPaid);
+
+  if (isPaid) {
+    const mode = String(bill.payment_mode || "CASH").toUpperCase();
+    const isUpi = mode === "UPI_UTR" || mode === "UPI";
+    titleEl.textContent = isUpi
+      ? `Paid via UPI${bill.utr_number ? ` (UTR ${bill.utr_number})` : ""}`
+      : "Paid via Cash";
+    descEl.textContent = "Your bill for this month is settled. Download your official PDF receipt below.";
+    rejectedBox.classList.add("is-hidden");
+    pendingBox.classList.add("is-hidden");
+    upiToggleWrap.classList.add("is-hidden");
+    return;
+  }
+
+  if (isPendingVerif) {
+    titleEl.textContent = "Preferred Payment: Cash (Sagar Da-ke direct dao)";
+    descEl.textContent = "Your UPI UTR is awaiting Admin verification.";
+    rejectedBox.classList.add("is-hidden");
+    pendingBox.classList.remove("is-hidden");
+    upiToggleWrap.classList.add("is-hidden");
+
+    const utrVal = bill.utr_number || latestPay?.utr_number || "-";
+    const appVal = bill.payment_app || latestPay?.payment_app || "UPI";
+    if (pendingDetailsEl) {
+      pendingDetailsEl.textContent = `Submitted UTR: ${utrVal} • App: ${appVal}`;
+    }
+    if (waProofBtn) {
+      const proofUrl = bill.whatsapp_proof_url || "";
+      waProofBtn.classList.toggle("is-hidden", !proofUrl);
+      waProofBtn.href = proofUrl || "#";
     }
     return;
   }
 
-  upiBox.classList.add("is-hidden");
-  cashBox.classList.remove("is-hidden");
-  cashBox.classList.toggle("is-settled", Boolean(isPaid));
+  // Unpaid bill state (Cash primary + optional UPI 12-digit UTR collapsible)
+  titleEl.textContent = "Preferred Payment: Cash (Sagar Da-ke direct dao)";
+  descEl.textContent =
+    "Pay cash directly to Sagar Da / Admin for instant approval. If you paid online via UPI, submit your 12-digit UTR below.";
+  pendingBox.classList.add("is-hidden");
 
-  const titleEl = document.getElementById("cash-payment-title");
-  const descEl = document.getElementById("cash-payment-desc");
-  if (isPaid) {
-    titleEl.textContent = `Paid via ${bill.payment_mode || "CASH"}`;
-    descEl.textContent = "Your bill for this month is settled. You can download your official PDF receipt below.";
+  if (isRejected) {
+    rejectedBox.classList.remove("is-hidden");
+    if (rejectedReasonEl) {
+      rejectedReasonEl.textContent = latestPay.admin_note || "UTR did not match. Please verify and resubmit.";
+    }
   } else {
-    titleEl.textContent = "Cash Payment Instructions";
-    descEl.textContent =
-      "Pay cash directly to Admin to mark your bill as Paid. Online UPI payment will be enabled in a future update.";
+    rejectedBox.classList.add("is-hidden");
   }
+
+  upiToggleWrap.classList.toggle("is-hidden", !state.enableUpiUtr);
 }
 
 function renderCurrentBill() {
@@ -135,8 +277,10 @@ function renderCurrentBill() {
   card?.classList.remove("is-hidden");
   emptyBox?.classList.add("is-hidden");
 
-  const isPaid = String(bill.status).toUpperCase() === "PAID";
-  const isOverdue = Boolean(bill.is_overdue) && !isPaid;
+  const status = String(bill.status || "PENDING").toUpperCase();
+  const isPaid = status === "PAID";
+  const isPendingVerif = status === "PENDING_VERIFICATION";
+  const isOverdue = Boolean(bill.is_overdue) && !isPaid && !isPendingVerif;
 
   document.getElementById("current-bill-month").textContent = formatMonthLabel(bill.billing_month);
   document.getElementById("current-bill-total").textContent = formatInr(bill.total_amount);
@@ -146,12 +290,15 @@ function renderCurrentBill() {
     if (isPaid) {
       badgeEl.className = "status-pill status-paid";
       badgeEl.innerHTML = '<i data-lucide="check-circle-2" class="icon-sm"></i><span>PAID</span>';
+    } else if (isPendingVerif) {
+      badgeEl.className = "status-pill status-pending";
+      badgeEl.innerHTML = '<i data-lucide="hourglass" class="icon-sm"></i><span>PENDING VERIFICATION</span>';
     } else if (isOverdue) {
       badgeEl.className = "status-pill status-overdue";
       badgeEl.innerHTML = '<i data-lucide="alert-triangle" class="icon-sm"></i><span>OVERDUE</span>';
     } else {
       badgeEl.className = "status-pill status-pending";
-      badgeEl.innerHTML = '<i data-lucide="clock" class="icon-sm"></i><span>PENDING</span>';
+      badgeEl.innerHTML = '<i data-lucide="clock" class="icon-sm"></i><span>UNPAID</span>';
     }
   }
 
@@ -182,29 +329,60 @@ function renderCurrentBill() {
 function renderBillHistory() {
   const listEl = document.getElementById("history-bills-list");
   const emptyEl = document.getElementById("history-empty");
+  const pagBar = document.getElementById("history-pagination");
+  const pageInfo = document.getElementById("history-page-info");
+  const prevBtn = document.getElementById("history-prev-btn");
+  const nextBtn = document.getElementById("history-next-btn");
   if (!listEl || !emptyEl) {
     return;
   }
 
-  const pastBills = state.bills.length > 1 ? state.bills.slice(1) : [];
-  if (!pastBills.length) {
+  if (pagBar && pageInfo && prevBtn && nextBtn) {
+    pagBar.classList.toggle("is-hidden", state.historyTotal === 0);
+    pageInfo.textContent = `Page ${state.historyPage} of ${state.historyTotalPages} • ${state.historyTotal} bill(s)`;
+    prevBtn.disabled = state.historyPage <= 1;
+    nextBtn.disabled = state.historyPage >= state.historyTotalPages;
+  }
+
+  if (!state.bills.length) {
     listEl.innerHTML = "";
     emptyEl.classList.remove("is-hidden");
     return;
   }
 
   emptyEl.classList.add("is-hidden");
-  listEl.innerHTML = pastBills
+  listEl.innerHTML = state.bills
     .map((bill) => {
-      const isPaid = String(bill.status).toUpperCase() === "PAID";
-      const isOverdue = Boolean(bill.is_overdue) && !isPaid;
-      const pillClass = isPaid ? "status-paid" : isOverdue ? "status-overdue" : "status-pending";
-      const pillIcon = isPaid ? "check-circle-2" : isOverdue ? "alert-triangle" : "clock";
-      const pillText = isPaid ? "PAID" : isOverdue ? "OVERDUE" : "PENDING";
+      const status = String(bill.status || "PENDING").toUpperCase();
+      const isPaid = status === "PAID";
+      const isPendingVerif = status === "PENDING_VERIFICATION";
+      const isOverdue = Boolean(bill.is_overdue) && !isPaid && !isPendingVerif;
+      const pillClass = isPaid
+        ? "status-paid"
+        : isPendingVerif
+          ? "status-pending"
+          : isOverdue
+            ? "status-overdue"
+            : "status-pending";
+      const pillIcon = isPaid
+        ? "check-circle-2"
+        : isPendingVerif
+          ? "hourglass"
+          : isOverdue
+            ? "alert-triangle"
+            : "clock";
+      const pillText = isPaid
+        ? "PAID"
+        : isPendingVerif
+          ? "VERIFYING"
+          : isOverdue
+            ? "OVERDUE"
+            : "UNPAID";
       const foodText =
         bill.food_opt_in || Number(bill.food_charge || 0) > 0
           ? `Food ${formatInr(bill.food_charge)}`
           : "No Food (₹0)";
+      const upiMeta = bill.utr_number ? ` • UTR ${bill.utr_number}` : "";
 
       const receiptAction = isPaid
         ? `<button type="button" class="btn-3d btn-secondary-3d btn-sm-3d" data-print-bill-id="${bill.id}">
@@ -219,7 +397,7 @@ function renderBillHistory() {
             <div>
               <div class="history-item-month">${escapeHtml(formatMonthLabel(bill.billing_month))}</div>
               <div class="history-item-breakdown tabular-nums">
-                Rent ${formatInr(bill.rent)} • Elec ${formatInr(bill.electricity_share)} • Water ${formatInr(bill.water_share)} • ${escapeHtml(foodText)}
+                Rent ${formatInr(bill.rent)} • Elec ${formatInr(bill.electricity_share)} • Water ${formatInr(bill.water_share)} • ${escapeHtml(foodText)}${escapeHtml(upiMeta)}
               </div>
             </div>
             <span class="status-pill ${pillClass}">
@@ -239,10 +417,170 @@ function renderBillHistory() {
   initIcons();
 }
 
+function renderMyTickets() {
+  const listEl = document.getElementById("student-tickets-list");
+  const pagBar = document.getElementById("my-tickets-pagination");
+  const pageInfo = document.getElementById("my-tickets-page-info");
+  const prevBtn = document.getElementById("my-tickets-prev-btn");
+  const nextBtn = document.getElementById("my-tickets-next-btn");
+  if (!listEl) {
+    return;
+  }
+
+  if (pagBar && pageInfo && prevBtn && nextBtn) {
+    pagBar.classList.toggle("is-hidden", state.ticketTotal === 0);
+    pageInfo.textContent = `Page ${state.ticketPage} of ${state.ticketTotalPages} • ${state.ticketTotal} ticket(s)`;
+    prevBtn.disabled = state.ticketPage <= 1;
+    nextBtn.disabled = state.ticketPage >= state.ticketTotalPages;
+  }
+
+  if (!state.tickets.length) {
+    listEl.innerHTML = '<p class="form-hint">No maintenance tickets submitted yet.</p>';
+    return;
+  }
+
+  listEl.innerHTML = state.tickets
+    .map((t) => {
+      const status = String(t.status || "OPEN").toUpperCase();
+      const pillClass =
+        status === "RESOLVED" ? "status-paid" : status === "IN_PROGRESS" ? "badge-teal" : "status-pending";
+      const adminNoteHtml = t.admin_note
+        ? `<div class="audit-diff-line"><strong>Admin Note:</strong> ${escapeHtml(t.admin_note)}</div>`
+        : "";
+
+      return `
+        <article class="ticket-card">
+          <div class="ticket-card-head">
+            <div>
+              <div class="boarder-cell-name">${escapeHtml(t.title)}</div>
+              <div class="boarder-cell-sub">${escapeHtml(t.category)} • Room ${escapeHtml(t.room_no)}</div>
+            </div>
+            <span class="status-pill ${pillClass}">${escapeHtml(status)}</span>
+          </div>
+          <p class="boarder-cell-sub">${escapeHtml(t.description)}</p>
+          ${adminNoteHtml}
+        </article>
+      `;
+    })
+    .join("");
+}
+
+async function loadStudentBills(page = state.historyPage) {
+  state.historyPage = Math.max(1, page);
+  try {
+    const data = await fetchStudentBills(state.boarder.id, {
+      page: state.historyPage,
+      limit: state.historyLimit,
+      status: state.historyStatus,
+      search: state.historySearch,
+    });
+    if (data.boarder) {
+      state.boarder = data.boarder;
+      window.sessionStorage.setItem("sv_boarder", JSON.stringify(data.boarder));
+      renderStudentHeader();
+    }
+    state.currentBill = data.current_bill || null;
+    state.bills = data.items || data.bills || [];
+    state.historyTotal = Number(data.total ?? state.bills.length);
+    state.historyTotalPages = Number(data.total_pages || 1);
+    renderCurrentBill();
+    renderBillHistory();
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+}
+
+async function loadMyTickets(page = state.ticketPage) {
+  state.ticketPage = Math.max(1, page);
+  try {
+    const data = await fetchMyTickets({
+      page: state.ticketPage,
+      limit: state.ticketLimit,
+      status: state.ticketStatus,
+    });
+    state.tickets = data.items || [];
+    state.ticketTotal = Number(data.total ?? state.tickets.length);
+    state.ticketTotalPages = Number(data.total_pages || 1);
+    renderMyTickets();
+  } catch (error) {
+    showToast(error.message, "error");
+  }
+}
+
 function bindEvents() {
   document.getElementById("student-logout-btn")?.addEventListener("click", () => {
+    clearAllDisplayCaches();
     window.sessionStorage.clear();
     window.location.href = "index.html";
+  });
+
+  document.getElementById("toggle-upi-utr-btn")?.addEventListener("click", () => {
+    const panel = document.getElementById("upi-utr-panel");
+    const btn = document.getElementById("toggle-upi-utr-btn");
+    const hidden = panel?.classList.toggle("is-hidden");
+    btn?.setAttribute("aria-expanded", String(!hidden));
+  });
+
+  document.getElementById("upi-handles-list")?.addEventListener("click", async (event) => {
+    const chip = event.target.closest("[data-copy-upi]");
+    if (!chip) {
+      return;
+    }
+    const handle = chip.dataset.copyUpi || "";
+    try {
+      await copyText(handle);
+      showToast(`Copied UPI ID: ${handle}`, "success");
+    } catch {
+      showToast("Could not copy UPI ID.", "error");
+    }
+  });
+
+  const utrInput = document.getElementById("upi-utr-input");
+  const utrCounter = document.getElementById("upi-utr-counter");
+  utrInput?.addEventListener("input", () => {
+    utrInput.value = utrInput.value.replace(/\D/g, "").slice(0, 12);
+    if (utrCounter) {
+      utrCounter.textContent = `${utrInput.value.length} / 12`;
+    }
+  });
+
+  document.getElementById("student-upi-utr-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!state.currentBill) {
+      return;
+    }
+    const utr = utrInput?.value.trim() || "";
+    if (!/^\d{12}$/.test(utr)) {
+      showToast("Please enter an exact 12-digit numeric UTR number.", "error");
+      return;
+    }
+    const payment_app = document.getElementById("upi-app-select")?.value || "PhonePe";
+    const paid_to_upi_id = document.getElementById("upi-paid-to-select")?.value || "";
+    const student_note = document.getElementById("upi-student-note")?.value.trim() || "";
+    const submitBtn = document.getElementById("submit-upi-utr-btn");
+
+    submitBtn.disabled = true;
+    try {
+      const res = await submitStudentUpiUtr({
+        bill_id: state.currentBill.id,
+        utr_number: utr,
+        payment_app,
+        paid_to_upi_id,
+        student_note,
+      });
+      event.target.reset();
+      if (utrCounter) {
+        utrCounter.textContent = "0 / 12";
+      }
+      document.getElementById("upi-utr-panel")?.classList.add("is-hidden");
+      clearAllDisplayCaches();
+      showToast(res.message || "UTR submitted for Admin verification.", "success");
+      await loadStudentBills(1);
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      submitBtn.disabled = false;
+    }
   });
 
   const downloadBtn = document.getElementById("download-receipt-btn");
@@ -261,6 +599,23 @@ function bindEvents() {
       showToast(error.message, "error");
     } finally {
       downloadBtn.disabled = false;
+    }
+  });
+
+  const settlementBtn = document.getElementById("download-settlement-btn");
+  settlementBtn?.addEventListener("click", async () => {
+    if (!state.boarder) {
+      return;
+    }
+    settlementBtn.disabled = true;
+    try {
+      const res = await fetchBoarderSettlement(state.boarder.id, 0);
+      const filename = await downloadSettlementReceiptPdf(res.boarder, res.settlement, state.pgName);
+      showToast(`Downloaded ${filename}`, "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      settlementBtn.disabled = false;
     }
   });
 
@@ -284,6 +639,65 @@ function bindEvents() {
       showToast(error.message, "error");
     } finally {
       btn.disabled = false;
+    }
+  });
+
+  const debouncedHistorySearch = debounce(() => {
+    state.historySearch = document.getElementById("student-history-search")?.value.trim() || "";
+    loadStudentBills(1);
+  }, 300);
+
+  document.getElementById("student-history-search")?.addEventListener("input", debouncedHistorySearch);
+  document.getElementById("student-history-status")?.addEventListener("change", (event) => {
+    state.historyStatus = event.target.value || "ALL";
+    loadStudentBills(1);
+  });
+  document.getElementById("history-prev-btn")?.addEventListener("click", () => {
+    if (state.historyPage > 1) {
+      loadStudentBills(state.historyPage - 1);
+    }
+  });
+  document.getElementById("history-next-btn")?.addEventListener("click", () => {
+    if (state.historyPage < state.historyTotalPages) {
+      loadStudentBills(state.historyPage + 1);
+    }
+  });
+
+  document.getElementById("student-ticket-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const submitBtn = document.getElementById("submit-ticket-btn");
+    const category = document.getElementById("ticket-category-select")?.value || "Other";
+    const title = document.getElementById("ticket-title-input")?.value.trim() || "";
+    const description = document.getElementById("ticket-desc-input")?.value.trim() || "";
+    if (!title || !description) {
+      return;
+    }
+    submitBtn.disabled = true;
+    try {
+      await createTicket({ category, title, description });
+      event.target.reset();
+      clearAllDisplayCaches();
+      showToast("Maintenance ticket submitted.", "success");
+      await loadMyTickets(1);
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("my-tickets-status")?.addEventListener("change", (event) => {
+    state.ticketStatus = event.target.value || "ALL";
+    loadMyTickets(1);
+  });
+  document.getElementById("my-tickets-prev-btn")?.addEventListener("click", () => {
+    if (state.ticketPage > 1) {
+      loadMyTickets(state.ticketPage - 1);
+    }
+  });
+  document.getElementById("my-tickets-next-btn")?.addEventListener("click", () => {
+    if (state.ticketPage < state.ticketTotalPages) {
+      loadMyTickets(state.ticketPage + 1);
     }
   });
 
@@ -328,26 +742,48 @@ function bindEvents() {
 
     try {
       const res = await changeStudentPin(currentPin, newPin);
+      clearAllDisplayCaches();
       showToast(res.message || "PIN updated!", "success");
       closePinModal();
     } catch (error) {
       showToast(error.message, "error");
     }
   });
+}
 
-  document.getElementById("student-utr-form")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (!state.currentBill) {
-      return;
-    }
-    const utr = document.getElementById("student-utr-input")?.value.trim() || "";
-    try {
-      await submitBillUtr(state.currentBill.id, utr);
-      showToast("UTR submitted for Admin verification.", "success");
-    } catch (error) {
-      showToast(error.message, "error");
-    }
-  });
+function applyStudentBootstrapPayload(data) {
+  if (!data) {
+    return;
+  }
+  if (data.config?.PG_NAME) {
+    state.pgName = data.config.PG_NAME;
+  }
+  if (data.payments_config) {
+    state.enableUpiUtr = Boolean(data.payments_config.enable_upi_utr);
+    state.upiIds = Array.isArray(data.payments_config.upi_ids) ? data.payments_config.upi_ids : [];
+    state.upiName = data.payments_config.upi_name || "Santi Villa PG";
+    state.upiAccountName = data.payments_config.upi_account_name || "";
+  }
+  if (data.boarder) {
+    state.boarder = data.boarder;
+    window.sessionStorage.setItem("sv_boarder", JSON.stringify(data.boarder));
+  }
+  state.currentBill = data.current_bill || null;
+  state.bills = data.items || data.bills || [];
+  state.historyTotal = Number(data.total ?? state.bills.length);
+  state.historyTotalPages = Number(data.total_pages || 1);
+
+  if (data.tickets) {
+    state.tickets = data.tickets.items || [];
+    state.ticketTotal = Number(data.tickets.total ?? state.tickets.length);
+    state.ticketTotalPages = Number(data.tickets.total_pages || 1);
+  }
+
+  renderStudentHeader();
+  renderUpiConfigUi();
+  renderCurrentBill();
+  renderBillHistory();
+  renderMyTickets();
 }
 
 async function initStudentPortal() {
@@ -363,32 +799,43 @@ async function initStudentPortal() {
   renderStudentHeader();
   bindEvents();
 
-  try {
-    const config = await fetchConfig();
-    if (config.PG_NAME) {
-      state.pgName = config.PG_NAME;
-    }
-    state.enableOnlinePayment = Boolean(config.ENABLE_ONLINE_PAYMENT);
-    state.upiId = config.UPI_ID || "";
-    state.upiPayeeName = config.UPI_PAYEE_NAME || "Santi Villa";
-    renderStudentHeader();
-  } catch {
-    state.enableOnlinePayment = false;
+  const syncBadge = document.getElementById("student-sync-badge");
+  const cached = readDisplayCache("student", sessionBoarder.id, "portal");
+  if (cached?.data) {
+    applyStudentBootstrapPayload(cached.data);
   }
+  syncBadge?.classList.remove("is-hidden");
 
   try {
-    const data = await fetchStudentBills(sessionBoarder.id);
-    if (data.boarder) {
-      state.boarder = data.boarder;
-      window.sessionStorage.setItem("sv_boarder", JSON.stringify(data.boarder));
-      renderStudentHeader();
-    }
-    state.currentBill = data.current_bill || null;
-    state.bills = data.bills || [];
-    renderCurrentBill();
-    renderBillHistory();
+    const fresh = await fetchStudentBootstrap({
+      page: state.historyPage,
+      limit: state.historyLimit,
+      status: state.historyStatus,
+      search: state.historySearch,
+      ticket_page: state.ticketPage,
+      ticket_status: state.ticketStatus,
+    });
+    applyStudentBootstrapPayload(fresh);
+    writeDisplayCache("student", sessionBoarder.id, "portal", fresh);
   } catch (error) {
-    showToast(error.message, "error");
+    // Fallback cleanly to individual endpoints if server bootstrap isn't available yet
+    try {
+      const [config, payCfg] = await Promise.all([fetchConfig(), fetchPaymentsConfig()]);
+      if (config.PG_NAME) {
+        state.pgName = config.PG_NAME;
+      }
+      state.enableUpiUtr = Boolean(payCfg.enable_upi_utr);
+      state.upiIds = Array.isArray(payCfg.upi_ids) ? payCfg.upi_ids : [];
+      state.upiName = payCfg.upi_name || "Santi Villa PG";
+      state.upiAccountName = payCfg.upi_account_name || "";
+      renderStudentHeader();
+      renderUpiConfigUi();
+      await Promise.all([loadStudentBills(1), loadMyTickets(1)]);
+    } catch {
+      showToast(error.message, "error");
+    }
+  } finally {
+    syncBadge?.classList.add("is-hidden");
   }
 }
 

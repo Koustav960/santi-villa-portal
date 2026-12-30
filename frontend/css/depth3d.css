@@ -534,3 +534,158 @@
 .toast-info svg {
   color: var(--accent-teal);
 }
+
+/* App Launch 3D Entrance Splash Animation */
+.sv-app-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(640px circle at 50% 35%, rgba(16, 185, 129, 0.16), transparent 65%),
+    linear-gradient(160deg, #F3F6F8 0%, #ECFEFF 55%, #ECFDF5 100%);
+  backdrop-filter: blur(8px);
+  opacity: 1;
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), transform 320ms ease;
+}
+
+.sv-app-splash.is-leaving {
+  opacity: 0;
+  transform: scale(1.03);
+  pointer-events: none;
+}
+
+.sv-splash-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 28px 32px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 118, 110, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 24px 60px -16px rgba(15, 118, 110, 0.28);
+  animation: splashCardPop 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sv-splash-logo-wrap {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  padding: 4px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0F766E, #10B981);
+  box-shadow: 0 12px 28px -6px rgba(15, 118, 110, 0.42);
+  animation: splashLogoFloat 750ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sv-splash-logo-wrap::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 2px solid rgba(16, 185, 129, 0.42);
+  animation: splashPulseRing 900ms ease-out both;
+}
+
+.sv-splash-logo {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.sv-splash-title {
+  margin: 2px 0 0;
+  font-family: var(--font-heading);
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+  animation: splashTextRise 420ms 90ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sv-splash-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  animation: splashTextRise 420ms 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sv-splash-credit {
+  margin-top: 2px;
+  font-family: var(--font-heading);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent-teal);
+  letter-spacing: 0.01em;
+  animation: splashTextRise 420ms 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes splashCardPop {
+  from {
+    opacity: 0;
+    transform: perspective(900px) translateY(18px) rotateX(8deg) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(900px) translateY(0) rotateX(0deg) scale(1);
+  }
+}
+
+@keyframes splashLogoFloat {
+  0% {
+    transform: scale(0.75) rotate(-8deg);
+  }
+  70% {
+    transform: scale(1.06) rotate(2deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes splashPulseRing {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.88);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.26);
+  }
+}
+
+@keyframes splashTextRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-app-splash,
+  .sv-splash-card,
+  .sv-splash-logo-wrap,
+  .sv-splash-logo-wrap::after,
+  .sv-splash-title,
+  .sv-splash-meta,
+  .sv-splash-credit {
+    animation: none !important;
+    transition: none !important;
+  }
+}
