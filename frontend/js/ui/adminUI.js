@@ -913,6 +913,7 @@ function renderPendingUpiQueue() {
             <div class="boarder-cell-sub tabular-nums">
               ${escapeHtml(p.floor)} • ${escapeHtml(p.billing_month)} • ${escapeHtml(p.payment_app || "UPI")}${upiToHtml} • ${escapeHtml(submittedTime)} IST
             </div>
+            <div class="boarder-cell-sub">Check WhatsApp screenshot proof &amp; match 12-digit UTR in your UPI app</div>
             ${noteHtml}
           </div>
           <div class="row-actions">

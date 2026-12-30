@@ -221,7 +221,7 @@ function renderPaymentInfoBox(bill) {
   }
 
   if (isPendingVerif) {
-    titleEl.textContent = "Preferred Payment: Cash (Sagar Da-ke direct dao)";
+    titleEl.textContent = "Preferred Payment: Cash (Pay directly to Sagar Da)";
     descEl.textContent = "Your UPI UTR is awaiting Admin verification.";
     rejectedBox.classList.add("is-hidden");
     pendingBox.classList.remove("is-hidden");
@@ -241,7 +241,7 @@ function renderPaymentInfoBox(bill) {
   }
 
   // Unpaid bill state (Cash primary + optional UPI 12-digit UTR collapsible)
-  titleEl.textContent = "Preferred Payment: Cash (Sagar Da-ke direct dao)";
+  titleEl.textContent = "Preferred Payment: Cash (Pay directly to Sagar Da)";
   descEl.textContent =
     "Pay cash directly to Sagar Da / Admin for instant approval. If you paid online via UPI, submit your 12-digit UTR below.";
   pendingBox.classList.add("is-hidden");

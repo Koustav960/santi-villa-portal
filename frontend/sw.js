@@ -1,6 +1,6 @@
 // Service Worker for Santi Villa PWA enabling installable mobile app experience.
 // Uses network-first for all requests and caches static shell assets as offline fallback.
-const CACHE_NAME = "santi-villa-shell-v15";
+const CACHE_NAME = "santi-villa-shell-v16";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
@@ -18,7 +18,12 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => {})
   );
-  self.skipWaiting();
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {

@@ -13,10 +13,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=15">
-  <link rel="stylesheet" href="css/depth3d.css?v=15">
+  <link rel="stylesheet" href="css/theme.css?v=16">
+  <link rel="stylesheet" href="css/depth3d.css?v=16">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
-  <script type="module" src="js/ui/studentUI.js?v=15"></script>
+  <script type="module" src="js/ui/studentUI.js?v=16"></script>
 </head>
 <body>
   <div class="app-shell no-print">
@@ -130,7 +130,7 @@
         <div id="cash-payment-box" class="payment-info-box" role="note">
           <i data-lucide="banknote"></i>
           <div>
-            <div id="cash-payment-title" class="payment-info-title">Preferred Payment: Cash (Sagar Da-ke direct dao)</div>
+            <div id="cash-payment-title" class="payment-info-title">Preferred Payment: Cash (Pay directly to Sagar Da)</div>
             <p id="cash-payment-desc">
               Pay cash directly to Sagar Da / Admin for instant approval. If you paid online via UPI, submit your 12-digit UTR below.
             </p>
@@ -146,7 +146,7 @@
         <!-- Pending Verification Box (when bill status is PENDING_VERIFICATION) -->
         <div id="upi-pending-banner" class="upi-pending-banner is-hidden" role="status">
           <div>
-            <strong>Verification Pending — PDF receipt approve hole khulbe</strong>
+            <strong>Verification Pending — PDF receipt unlocks after Admin approval</strong>
             <div id="upi-pending-details" class="tabular-nums">Submitted UTR: -</div>
           </div>
           <a id="send-wa-proof-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn-3d btn-emerald-3d btn-sm-3d is-hidden">
@@ -159,7 +159,7 @@
         <div id="upi-toggle-wrap" class="is-hidden">
           <button id="toggle-upi-utr-btn" type="button" class="btn-3d btn-secondary-3d btn-block btn-sm-3d" aria-expanded="false">
             <i data-lucide="smartphone"></i>
-            <span>Online pay korecho? Submit 12-digit UTR</span>
+            <span>Paid Online via UPI? Submit 12-Digit UTR</span>
           </button>
 
           <div id="upi-utr-panel" class="upi-panel-box is-hidden">
@@ -182,10 +182,13 @@
                   required
                 >
                 <div class="utr-counter-row">
-                  <span>PhonePe / Paytm / super.money receipt-er 12-digit Ref No.</span>
+                  <span>12-digit Reference No. from your PhonePe / Paytm / GPay receipt</span>
                   <strong id="upi-utr-counter" class="tabular-nums">0 / 12</strong>
                 </div>
               </div>
+              <p class="boarder-cell-sub">
+                Next step: After submitting UTR, tap <strong>Send Screenshot on WhatsApp</strong> to share payment proof with Sagar Da.
+              </p>
 
               <div class="utility-inputs-grid">
                 <div class="form-group">
@@ -334,7 +337,7 @@
       <span class="credit-badge">
         <i data-lucide="code-2"></i>
         <span>Engineered by <strong class="credit-name">Koustav Sahoo</strong></span>
-        <span class="credit-version-pill tabular-nums" data-app-version>v2.0</span>
+        <span class="credit-version-pill tabular-nums" data-app-version>v2.1</span>
       </span>
     </footer>
   </div>

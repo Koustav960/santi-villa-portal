@@ -227,7 +227,7 @@ def submit_student_upi_utr():
             )
     except mysql.connector.IntegrityError as exc:
         if getattr(exc, "errno", None) == 1062:
-            return jsonify({"error": "Ei 12-digit UTR agei submit/verify kora hoyeche."}), 409
+            return jsonify({"error": "This 12-digit UTR has already been submitted or verified."}), 409
         return jsonify({"error": "Database conflict while saving UPI UTR."}), 409
 
     whatsapp_url = whatsapp_helper.generate_upi_proof_whatsapp_url(
@@ -516,7 +516,7 @@ def mark_bill_paid(bill_id: int):
             )
     except mysql.connector.IntegrityError as exc:
         if getattr(exc, "errno", None) == 1062:
-            return jsonify({"error": "Ei 12-digit UTR agei submit/verify kora hoyeche."}), 409
+            return jsonify({"error": "This 12-digit UTR has already been submitted or verified."}), 409
         return jsonify({"error": "Database conflict while marking bill paid."}), 409
 
     return (
