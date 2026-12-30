@@ -29,7 +29,7 @@ def _build_db_params() -> dict:
         "password": Config.DB_PASSWORD,
         "database": Config.DB_NAME,
         "connection_timeout": 10,
-        "autocommit": False,
+        "autocommit": True,
         "use_pure": True,
     }
     if Config.DB_SSL_CA or Config.DB_SSL_VERIFY:
@@ -145,11 +145,13 @@ def get_db_cursor(dictionary: bool = True, commit: bool = False):
     cursor = conn.cursor(dictionary=dictionary)
     try:
         yield cursor
-        if commit:
+        if commit and getattr(conn, "in_transaction", False):
             conn.commit()
+        elif not commit and getattr(conn, "in_transaction", False):
+            conn.rollback()
         _mark_conn_used(conn)
     except (OperationalError, InterfaceError):
-        if commit:
+        if getattr(conn, "in_transaction", False):
             try:
                 conn.rollback()
             except Exception:
@@ -161,7 +163,7 @@ def get_db_cursor(dictionary: bool = True, commit: bool = False):
         reset_pool()
         raise
     except Exception:
-        if commit:
+        if getattr(conn, "in_transaction", False):
             try:
                 conn.rollback()
             except Exception:
@@ -185,6 +187,8 @@ def get_db_transaction(dictionary: bool = True):
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=dictionary)
     try:
+        if getattr(conn, "in_transaction", False):
+            conn.rollback()
         conn.start_transaction()
         yield cursor
         conn.commit()
