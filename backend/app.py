@@ -79,7 +79,15 @@ def create_app() -> Flask:
         return err
 
     @flask_app.errorhandler(500)
-    def handle_internal_error(_err):
+    def handle_internal_error(err):
+        flask_app.logger.exception("Internal server error on %s", request.path, exc_info=err)
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Internal server error."}), 500
+        return "Internal server error", 500
+
+    @flask_app.errorhandler(Exception)
+    def handle_unexpected_exception(err):
+        flask_app.logger.exception("Unhandled exception on %s", request.path, exc_info=err)
         if request.path.startswith("/api/"):
             return jsonify({"error": "Internal server error."}), 500
         return "Internal server error", 500
