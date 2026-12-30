@@ -654,7 +654,7 @@ async function renderSettlementCanvas(boarder, settlement, pgName, docId) {
   const netRefund = Number(settlement?.net_refund ?? boarder?.deposit_refunded ?? 0);
   const netPayable = Number(settlement?.net_payable || 0);
   const isPayable = netPayable > 0;
-  const summaryLabel = isPayable ? "Net Balance Payable by Boarder" : "Net Security Deposit Refunded";
+  const summaryLabel = isPayable ? "Net Balance Payable by Student" : "Net Security Deposit Refunded";
   const summaryVal = isPayable ? formatInr(netPayable) : formatInr(netRefund);
 
   tableY += 20;

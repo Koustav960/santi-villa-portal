@@ -13,10 +13,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=14">
-  <link rel="stylesheet" href="css/depth3d.css?v=14">
+  <link rel="stylesheet" href="css/theme.css?v=15">
+  <link rel="stylesheet" href="css/depth3d.css?v=15">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
-  <script type="module" src="js/ui/adminUI.js?v=14"></script>
+  <script type="module" src="js/ui/adminUI.js?v=15"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -66,7 +66,7 @@
           </a>
           <button id="open-boarders-modal-btn" type="button" class="btn-3d btn-sky-3d btn-xs-3d">
             <i data-lucide="users"></i>
-            <span>Boarders</span>
+            <span>Students</span>
           </button>
           <button id="open-tickets-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d">
             <i data-lucide="wrench"></i>
@@ -132,7 +132,7 @@
             <span class="kpi-icon"><i data-lucide="clock"></i></span>
           </div>
           <div id="kpi-pending" class="kpi-value currency">₹0</div>
-          <div id="kpi-pending-meta" class="kpi-meta">Awaiting boarder payment</div>
+          <div id="kpi-pending-meta" class="kpi-meta">Awaiting student payment</div>
         </article>
 
         <article class="kpi-card kpi-card-3d kpi-bento-sky tilt-3d" data-tilt="subtle">
@@ -141,7 +141,7 @@
             <span class="kpi-icon"><i data-lucide="utensils"></i></span>
           </div>
           <div id="kpi-food-count" class="kpi-value tabular-nums">0</div>
-          <div id="kpi-food-meta" class="kpi-meta">Boarders opted into meals</div>
+          <div id="kpi-food-meta" class="kpi-meta">Students opted into meals</div>
         </article>
       </section>
 
@@ -260,10 +260,10 @@
           </div>
         </aside>
 
-        <section class="panel-card card-3d" aria-label="Rooms and Boarders Billing Ledger">
+        <section class="panel-card card-3d" aria-label="Rooms and Students Billing Ledger">
           <div class="panel-header">
             <div>
-              <h2 class="panel-title">Rooms &amp; Boarders Billing Ledger</h2>
+              <h2 class="panel-title">Rooms &amp; Students Billing Ledger</h2>
               <p id="ledger-count-label" class="panel-subtitle">Loading monthly ledger...</p>
             </div>
           </div>
@@ -308,7 +308,7 @@
               <thead>
                 <tr>
                   <th>Room</th>
-                  <th>Boarder</th>
+                  <th>Student</th>
                   <th class="num-col">Rent</th>
                   <th class="num-col">Elec</th>
                   <th class="num-col">Water</th>
@@ -357,8 +357,8 @@
     <div class="modal-3d modal-wide">
       <div class="modal-header">
         <div>
-          <h2 id="boarders-modal-heading" class="panel-title">Manage Boarders</h2>
-          <p class="panel-subtitle">Add, update room/rent/food, or deactivate boarders</p>
+          <h2 id="boarders-modal-heading" class="panel-title">Manage Students</h2>
+          <p class="panel-subtitle">Add, update room/rent/food, or deactivate students</p>
         </div>
         <button id="close-boarders-modal-btn" type="button" class="btn-3d btn-secondary-3d btn-sm-3d" aria-label="Close modal">
           <i data-lucide="x"></i>
@@ -369,7 +369,7 @@
       <div class="modal-body-scroll">
         <div class="boarders-roster-col">
           <div class="panel-header boarders-roster-header">
-            <h3 class="panel-title">Boarders Roster</h3>
+            <h3 class="panel-title">Students List</h3>
             <div class="boarders-roster-actions">
               <label class="toggle-switch">
                 <input id="show-movedout-checkbox" type="checkbox">
@@ -389,11 +389,11 @@
         </div>
 
         <form id="boarder-crud-form" class="auth-form">
-          <h3 id="boarder-form-title" class="panel-title">Add New Boarder</h3>
+          <h3 id="boarder-form-title" class="panel-title">Add New Student</h3>
 
           <div class="form-group">
             <label for="boarder-name-input" class="form-label">Full Name</label>
-            <input id="boarder-name-input" type="text" class="form-input form-input-sm" placeholder="Boarder full name" required>
+            <input id="boarder-name-input" type="text" class="form-input form-input-sm" placeholder="Student full name" required>
           </div>
 
           <div class="utility-inputs-grid">
@@ -485,7 +485,7 @@
           <div class="modal-form-actions">
             <button type="submit" class="btn-3d btn-primary-3d btn-sm-3d">
               <i data-lucide="save"></i>
-              <span id="boarder-save-label">Add Boarder</span>
+              <span id="boarder-save-label">Add Student</span>
             </button>
 
             <button id="boarder-moveout-btn" type="button" class="btn-3d btn-amber-3d btn-sm-3d is-hidden">
@@ -674,7 +674,7 @@
         </label>
 
         <div id="moveout-net-banner" class="settlement-net-banner">
-          <span id="moveout-net-label">Net Refund to Boarder</span>
+          <span id="moveout-net-label">Net Refund to Student</span>
           <span id="moveout-net-amount" class="currency">₹0</span>
         </div>
 

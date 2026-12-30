@@ -212,10 +212,10 @@ function renderKpis() {
   document.getElementById("kpi-collected-upi").textContent = formatInr(collected_upi || 0);
   document.getElementById("kpi-pending").textContent = formatInr(pending);
   document.getElementById("kpi-pending-meta").textContent =
-    overdue_count > 0 ? `${overdue_count} overdue bill(s)` : "Awaiting boarder payment";
+    overdue_count > 0 ? `${overdue_count} overdue bill(s)` : "Awaiting student payment";
   document.getElementById("kpi-food-count").textContent = String(food_opt_in_count || 0);
   document.getElementById("kpi-food-meta").textContent =
-    total_bills > 0 ? `Out of ${total_bills} billed boarder(s)` : "No bills generated for month";
+    total_bills > 0 ? `Out of ${total_bills} billed student(s)` : "No bills generated for month";
   document.getElementById("kpi-expenses").textContent = formatInr(total_expenses);
   document.getElementById("kpi-net-profit").textContent = formatInr(net_profit);
 }
@@ -627,7 +627,7 @@ function renderLedgerTable() {
       return `
         <tr>
           <td data-label="Room"><span class="status-pill badge-teal">Room ${escapeHtml(bill.room_no)}</span></td>
-          <td data-label="Boarder">
+          <td data-label="Student">
             <div class="boarder-cell-name">${escapeHtml(toTitleCase(bill.boarder_name))}</div>
             <div class="boarder-cell-sub tabular-nums">+91 ${escapeHtml(bill.boarder_phone)}</div>
             ${utrSub}
@@ -1069,7 +1069,7 @@ function renderExpensesList() {
 
 function resetBoarderForm() {
   state.editingBoarderId = null;
-  document.getElementById("boarder-form-title").textContent = "Add New Boarder";
+  document.getElementById("boarder-form-title").textContent = "Add New Student";
   document.getElementById("boarder-name-input").value = "";
   document.getElementById("boarder-phone-input").value = "";
   document.getElementById("boarder-guardian-input").value = "";
@@ -1091,7 +1091,7 @@ function resetBoarderForm() {
   document.getElementById("boarder-deactivate-btn").classList.add("is-hidden");
   document.getElementById("boarder-moveout-btn").classList.add("is-hidden");
   document.getElementById("boarder-settlement-pdf-btn").classList.add("is-hidden");
-  document.getElementById("boarder-save-label").textContent = "Add Boarder";
+  document.getElementById("boarder-save-label").textContent = "Add Student";
   renderModalBoardersList();
 }
 
@@ -1646,8 +1646,8 @@ function bindEvents() {
       nextLbl.textContent = nextPending
         ? `Send Next: Room ${nextPending.room_no} — ${nextPending.boarder_name} (${formatInr(nextPending.total_amount)})`
         : queue.length > 0
-          ? "All Boarders Sent!"
-          : "No Boarders in Queue";
+          ? "All Students Sent!"
+          : "No Students in Queue";
     }
 
     if (!queue.length) {
@@ -1831,10 +1831,10 @@ function bindEvents() {
     try {
       if (state.editingBoarderId) {
         await updateBoarder(state.editingBoarderId, payload);
-        showToast("Boarder updated successfully.", "success");
+        showToast("Student updated successfully.", "success");
       } else {
         await createBoarder(payload);
-        showToast("New boarder added successfully.", "success");
+        showToast("New student added successfully.", "success");
       }
       clearAllDisplayCaches();
       await loadRoomsAndBoarders();
@@ -1852,7 +1852,7 @@ function bindEvents() {
     try {
       await deactivateBoarder(state.editingBoarderId);
       clearAllDisplayCaches();
-      showToast("Boarder deactivated.", "info");
+      showToast("Student deactivated.", "info");
       await loadRoomsAndBoarders();
       await loadMonthlyLedger(state.selectedMonth, state.ledgerPage);
       resetBoarderForm();
@@ -1883,7 +1883,7 @@ function bindEvents() {
     const amt = document.getElementById("moveout-net-amount");
     const hasPayable = Number(settlement.net_payable || 0) > 0;
     banner?.classList.toggle("is-payable", hasPayable);
-    lbl.textContent = hasPayable ? "Net Balance Payable by Boarder" : "Net Refund to Boarder";
+    lbl.textContent = hasPayable ? "Net Balance Payable by Student" : "Net Refund to Student";
     amt.textContent = formatInr(hasPayable ? settlement.net_payable : settlement.net_refund);
   }
 
