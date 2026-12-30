@@ -362,7 +362,7 @@ function initAppOpenAnimation() {
   const versionBadge = document.createElement("span");
   versionBadge.className = "credit-version-pill tabular-nums";
   versionBadge.setAttribute("data-app-version", "");
-  versionBadge.textContent = "v2.1";
+  versionBadge.textContent = "v2.2";
   meta.append(subtitle, versionBadge);
 
   const credit = document.createElement("div");

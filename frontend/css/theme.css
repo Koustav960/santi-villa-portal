@@ -78,14 +78,21 @@
 
 html {
   font-size: 16px;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 body {
   margin: 0;
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
-  overflow-x: clip;
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
   font-family: var(--font-body);
   color: var(--text-primary);
   background-color: #EBF1F7;
@@ -456,6 +463,9 @@ p {
    ========================================================================== */
 .app-shell {
   min-height: 100vh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
 }
@@ -464,6 +474,9 @@ p {
   position: sticky;
   top: 0;
   z-index: 200;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   background: linear-gradient(120deg, #0F172A 0%, #0B4A45 55%, #1E293B 100%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.35);
@@ -526,6 +539,7 @@ p {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
 }
 
 .topbar-avatar-wrap {
@@ -541,6 +555,7 @@ p {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .topbar-actions {
@@ -608,6 +623,7 @@ p {
   display: flex;
   flex-direction: column;
   gap: 24px;
+  overflow-x: clip;
 }
 
 /* KPI Grid */
@@ -735,14 +751,14 @@ p {
   margin-top: 2px;
 }
 
-.btn-sm-3d {
+.btn-3d.btn-sm-3d {
   min-height: 36px;
   padding: 0 12px;
   font-size: 0.8125rem;
   border-radius: 10px;
 }
 
-.btn-sm-3d svg {
+.btn-3d.btn-sm-3d svg {
   width: 15px;
   height: 15px;
 }
@@ -991,7 +1007,9 @@ p {
   padding: 2px 9px;
   border-radius: 7px;
   margin-bottom: 3px;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .total-amount-pill {
@@ -1009,17 +1027,27 @@ p {
 .boarder-cell-sub {
   font-size: 0.72rem;
   color: var(--text-muted);
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 781px) {
+  .ledger-table .boarder-cell-name,
+  .ledger-table .boarder-cell-sub {
+    white-space: nowrap;
+  }
 }
 
 .row-actions {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 
-.btn-xs-3d {
+.btn-3d.btn-xs-3d {
   min-height: 32px;
   padding: 0 10px;
   font-size: 0.75rem;
@@ -1027,7 +1055,7 @@ p {
   white-space: nowrap;
 }
 
-.btn-xs-3d svg {
+.btn-3d.btn-xs-3d svg {
   width: 14px;
   height: 14px;
 }
@@ -1073,18 +1101,23 @@ p {
   color: var(--text-primary);
 }
 
-/* Modal Extensions for Boarder Management */
-.modal-wide {
-  max-width: 1060px;
+/* Modal Extensions for Student Management */
+.modal-3d.modal-wide {
+  max-width: 1020px;
   width: 100%;
+  min-width: 0;
+  min-height: 0;
   max-height: 90vh;
+  max-height: 90dvh;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   overflow: hidden;
 }
 
 .modal-header {
+  flex: 0 0 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1095,8 +1128,12 @@ p {
 }
 
 .modal-body-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   padding-right: 4px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
@@ -1104,9 +1141,18 @@ p {
   align-items: start;
 }
 
+.modal-wide > .boarder-list-stack {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
 .boarders-roster-col {
   min-width: 0;
-  overflow: hidden;
+  max-width: 100%;
+  overflow: visible;
 }
 
 .boarders-roster-header {
@@ -1235,13 +1281,47 @@ p {
 }
 
 @media (max-width: 860px) {
+  body {
+    background-attachment: scroll;
+  }
+
+  .modal-3d.modal-wide {
+    max-width: 100%;
+    max-height: 92vh;
+    max-height: 92dvh;
+    overflow: hidden;
+  }
+
   .modal-body-scroll {
-    grid-template-columns: 1fr;
-    gap: 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 20px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding-right: 2px;
+  }
+
+  .modal-body-scroll > * {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .boarders-roster-col {
+    overflow: visible;
+    padding-bottom: 16px;
+    border-bottom: 1px dashed var(--border-strong);
   }
 
   .boarder-list-stack {
-    max-height: 210px;
+    max-height: 260px;
+    overflow-y: auto;
+    overflow-x: hidden;
   }
 }
 
@@ -1304,13 +1384,65 @@ p {
     display: none;
   }
 
-  .row-actions {
+  .ledger-table .row-actions {
     width: 100%;
     flex-wrap: wrap;
   }
 
-  .row-actions .btn-3d {
+  .ledger-table .row-actions .btn-3d {
     flex: 1 1 120px;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar-inner {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .topbar-actions .month-picker-wrap {
+    width: 100%;
+    min-width: 0;
+    height: 38px;
+  }
+
+  .topbar-actions .month-input,
+  .topbar-actions .copy-floor-select {
+    width: 100%;
+    min-width: 0;
+    height: 38px;
+  }
+
+  .topbar-actions #logout-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+    justify-content: center;
+    min-height: 36px;
+  }
+
+  #boarder-crud-form .utility-inputs-grid {
+    grid-template-columns: 1fr;
+  }
+
+  #boarder-crud-form .form-label {
+    white-space: normal;
+  }
+
+  .boarder-item-card .btn-3d {
+    flex: 0 0 auto;
+  }
+
+  .student-topbar-inner .topbar-subtitle {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -1347,9 +1479,11 @@ p {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  overflow-x: clip;
 }
 
 .student-topbar-inner {
+  width: 100%;
   max-width: 480px;
   margin: 0 auto;
   padding: 10px 14px;
@@ -1357,6 +1491,11 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.student-topbar-inner .topbar-brand {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .bill-hero-card {
@@ -2041,10 +2180,19 @@ p {
   font-size: 0.82rem;
 }
 
+.ticket-card-head > div,
+.pending-upi-row > div,
+.wa-queue-item > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .utr-counter-row {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
   font-size: 0.75rem;
   color: var(--text-muted);
   margin-top: 4px;
@@ -2052,12 +2200,16 @@ p {
 
 /* Admin Subnav Action Bar */
 .admin-subnav {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.08);
 }
 
 .admin-subnav-inner {
+  width: 100%;
   max-width: var(--container-max);
   margin: 0 auto;
   padding: 10px 20px;
@@ -2065,19 +2217,14 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.admin-subnav-inner::-webkit-scrollbar {
-  display: none;
+  flex-wrap: wrap;
 }
 
 .admin-nav-group {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .sync-pill {
@@ -2114,7 +2261,19 @@ p {
 
 @media (max-width: 640px) {
   .admin-subnav-inner {
-    padding: 8px 14px;
+    padding: 8px 12px;
+    gap: 6px;
+  }
+
+  .admin-nav-group {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .admin-nav-group .btn-3d {
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 0.75rem;
   }
 }
 
