@@ -1075,7 +1075,7 @@ p {
 
 /* Modal Extensions for Boarder Management */
 .modal-wide {
-  max-width: 980px;
+  max-width: 1060px;
   width: 100%;
   max-height: 90vh;
   display: flex;
@@ -1099,9 +1099,36 @@ p {
   overflow-x: hidden;
   padding-right: 4px;
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
-  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 24px;
   align-items: start;
+}
+
+.boarders-roster-col {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.boarders-roster-header {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.boarders-roster-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#boarder-crud-form .utility-inputs-grid {
+  gap: 12px;
+}
+
+#boarder-crud-form .form-label {
+  white-space: nowrap;
 }
 
 .modal-nowrap-btn {
@@ -1850,6 +1877,26 @@ p {
   grid-template-columns: 150px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
+}
+
+.ticket-resolved-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border-radius: var(--radius-md);
+  background: var(--accent-emerald-soft);
+  border: 1px solid var(--accent-emerald-border);
+  color: var(--accent-emerald-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.ticket-resolved-bar svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
 }
 
 .settlement-summary-box {

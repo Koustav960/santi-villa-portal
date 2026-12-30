@@ -972,8 +972,30 @@ function renderAdminTickets() {
   listEl.innerHTML = state.tickets
     .map((t) => {
       const st = String(t.status || "OPEN").toUpperCase();
+      const isResolved = st === "RESOLVED";
       const pillClass =
-        st === "RESOLVED" ? "status-paid" : st === "IN_PROGRESS" ? "badge-teal" : "status-pending";
+        isResolved ? "status-paid" : st === "IN_PROGRESS" ? "badge-teal" : "status-pending";
+      const noteText = String(t.admin_note || "").trim();
+      const controlsHtml = isResolved
+        ? `
+          <div class="ticket-resolved-bar">
+            <i data-lucide="check-circle-2"></i>
+            <span>Issue Solved &amp; Locked${noteText ? ` • Note: ${escapeHtml(noteText)}` : ""}</span>
+          </div>
+        `
+        : `
+          <div class="ticket-controls-row">
+            <select class="form-select form-input-sm" data-ticket-status>
+              <option value="OPEN" ${st === "OPEN" ? "selected" : ""}>OPEN</option>
+              <option value="IN_PROGRESS" ${st === "IN_PROGRESS" ? "selected" : ""}>IN_PROGRESS</option>
+              <option value="RESOLVED">RESOLVED</option>
+            </select>
+            <input type="text" maxlength="300" class="form-input form-input-sm" data-ticket-note placeholder="Admin update note..." value="${escapeHtml(noteText)}">
+            <button type="button" class="btn-3d btn-primary-3d btn-xs-3d" data-save-ticket="${t.id}">
+              <span>Update</span>
+            </button>
+          </div>
+        `;
       return `
         <div class="ticket-card" data-ticket-id="${t.id}">
           <div class="ticket-card-head">
@@ -984,21 +1006,12 @@ function renderAdminTickets() {
             <span class="status-pill ${pillClass}">${escapeHtml(st)}</span>
           </div>
           <p class="boarder-cell-sub">${escapeHtml(t.description)}</p>
-          <div class="ticket-controls-row">
-            <select class="form-select form-input-sm" data-ticket-status>
-              <option value="OPEN" ${st === "OPEN" ? "selected" : ""}>OPEN</option>
-              <option value="IN_PROGRESS" ${st === "IN_PROGRESS" ? "selected" : ""}>IN_PROGRESS</option>
-              <option value="RESOLVED" ${st === "RESOLVED" ? "selected" : ""}>RESOLVED</option>
-            </select>
-            <input type="text" maxlength="300" class="form-input form-input-sm" data-ticket-note placeholder="Admin update note..." value="${escapeHtml(t.admin_note || "")}">
-            <button type="button" class="btn-3d btn-primary-3d btn-xs-3d" data-save-ticket="${t.id}">
-              <span>Update</span>
-            </button>
-          </div>
+          ${controlsHtml}
         </div>
       `;
     })
     .join("");
+  initIcons();
 }
 
 async function loadAdminTickets(page = state.ticketPage) {

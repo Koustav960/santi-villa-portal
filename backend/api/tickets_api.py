@@ -172,6 +172,8 @@ def update_ticket(ticket_id: int):
         existing = ticket_model.get_ticket_by_id(ticket_id, cursor=cursor, for_update=True)
         if existing is None:
             return jsonify({"error": f"Ticket with id={ticket_id} not found."}), 404
+        if str(existing.get("status") or "").upper() == "RESOLVED":
+            return jsonify({"error": "Resolved ticket is already closed and locked."}), 409
 
         old_snapshot = {
             "status": existing.get("status"),
