@@ -97,6 +97,10 @@ export function fetchPendingUpiPayments({ page = 1, limit = 20 } = {}) {
   return requestJson(`/payments/pending?${params.toString()}`, { method: "GET" });
 }
 
+export function fetchPaymentProof(paymentId) {
+  return requestJson(`/payments/${paymentId}/proof`, { method: "GET" });
+}
+
 export function approveUpiPayment(paymentId, adminNote = "") {
   return requestJson(`/payments/${paymentId}/approve`, {
     method: "POST",

@@ -13,10 +13,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=18">
-  <link rel="stylesheet" href="css/depth3d.css?v=18">
+  <link rel="stylesheet" href="css/theme.css?v=19">
+  <link rel="stylesheet" href="css/depth3d.css?v=19">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
-  <script type="module" src="js/ui/studentUI.js?v=18"></script>
+  <script type="module" src="js/ui/studentUI.js?v=19"></script>
 </head>
 <body>
   <div class="app-shell no-print">
@@ -160,11 +160,21 @@
           <div>
             <strong>Verification Pending — PDF receipt unlocks after Admin approval</strong>
             <div id="upi-pending-details" class="tabular-nums">Submitted UTR: -</div>
+            <div id="upi-pending-proof-badge" class="proof-badge-inline is-hidden">
+              <i data-lucide="image" class="icon-sm"></i>
+              <span>Screenshot attached for Admin</span>
+            </div>
           </div>
-          <a id="send-wa-proof-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn-3d btn-emerald-3d btn-sm-3d is-hidden">
-            <i data-lucide="message-circle"></i>
-            <span>Send Screenshot on WhatsApp</span>
-          </a>
+          <div class="row-actions">
+            <button id="view-my-proof-btn" type="button" class="btn-3d btn-sky-3d btn-sm-3d is-hidden">
+              <i data-lucide="eye"></i>
+              <span>View Screenshot</span>
+            </button>
+            <a id="send-wa-proof-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn-3d btn-emerald-3d btn-sm-3d is-hidden">
+              <i data-lucide="message-circle"></i>
+              <span>Send on WhatsApp</span>
+            </a>
+          </div>
         </div>
 
         <!-- Secondary Collapsible UPI 12-Digit UTR Submission -->
@@ -199,8 +209,28 @@
                 </div>
               </div>
               <p class="boarder-cell-sub">
-                Next step: After submitting UTR, tap <strong>Send Screenshot on WhatsApp</strong> to share payment proof with Sagar Da.
+                Enter the 12-digit UTR and optionally upload your payment screenshot below so Sagar Da can view it directly inside Admin Dashboard.
               </p>
+
+              <div class="form-group">
+                <label for="upi-proof-input" class="form-label">Payment Screenshot (Optional, JPEG/PNG/WebP)</label>
+                <div class="proof-upload-box">
+                  <input
+                    id="upi-proof-input"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    class="form-input form-input-sm"
+                  >
+                  <div id="upi-proof-preview-wrap" class="proof-preview-wrap is-hidden">
+                    <img id="upi-proof-preview" class="proof-preview-thumb" alt="Selected payment screenshot preview">
+                    <div class="proof-preview-info">
+                      <span id="upi-proof-name" class="proof-preview-name">screenshot.jpg</span>
+                      <span id="upi-proof-size" class="boarder-cell-sub tabular-nums">0 KB</span>
+                    </div>
+                    <button id="upi-proof-clear-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d">Remove</button>
+                  </div>
+                </div>
+              </div>
 
               <div class="utility-inputs-grid">
                 <div class="form-group">
@@ -349,7 +379,7 @@
       <span class="credit-badge">
         <i data-lucide="code-2"></i>
         <span>Engineered by <strong class="credit-name">Koustav Sahoo</strong></span>
-        <span class="credit-version-pill tabular-nums" data-app-version>v2.3</span>
+        <span class="credit-version-pill tabular-nums" data-app-version>v2.4</span>
       </span>
     </footer>
   </div>
@@ -388,5 +418,25 @@
   </div>
 
   <section id="printable-receipt" class="print-only" aria-label="Printable Payment Receipt"></section>
+
+  <!-- Uploaded Screenshot Preview Modal -->
+  <div id="proof-viewer-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="student-proof-title">
+    <div class="modal-3d">
+      <div class="modal-header">
+        <div>
+          <h2 id="student-proof-title" class="panel-title">Uploaded Payment Screenshot</h2>
+          <p id="student-proof-meta" class="panel-subtitle">Attached for Admin verification</p>
+        </div>
+        <button id="close-student-proof-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="proof-viewer-body">
+        <div class="proof-viewer-frame">
+          <img id="student-proof-img" class="proof-viewer-img" alt="Uploaded UPI payment screenshot">
+        </div>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

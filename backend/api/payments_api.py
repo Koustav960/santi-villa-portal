@@ -1,5 +1,7 @@
 # Provides Cash-first + optional UPI 12-digit UTR verification and Admin settlement REST APIs.
 # Uses FOR UPDATE locks, active_utr uniqueness, 15-min Undo, and atomic audit_logs entries.
+import base64
+import binascii
 import math
 import re
 from flask import Blueprint, g, jsonify, request
@@ -21,6 +23,48 @@ except ImportError:
 payments_bp = Blueprint("payments", __name__, url_prefix="/api/payments")
 
 _UTR_12_RE = re.compile(r"^\d{12}$")
+_PROOF_DATA_URL_RE = re.compile(r"^data:image/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$")
+_MAX_PROOF_BYTES = 250 * 1024
+
+
+def _validate_proof_image(raw_value) -> tuple[str | None, str | None]:
+    """Validate optional payment screenshot data URL with strict MIME, size, and magic-byte checks."""
+    if raw_value is None:
+        return None, None
+    data_url = str(raw_value).strip()
+    if not data_url:
+        return None, None
+    if len(data_url) > int(_MAX_PROOF_BYTES * 1.45) + 64:
+        return None, "Payment screenshot is too large. Please upload a smaller image (max 250 KB compressed)."
+
+    match = _PROOF_DATA_URL_RE.match(data_url)
+    if not match:
+        return None, "Invalid screenshot format. Only JPEG, PNG, or WebP images are allowed."
+
+    declared_ext = match.group(1).lower()
+    b64_payload = match.group(2)
+    try:
+        raw_bytes = base64.b64decode(b64_payload, validate=True)
+    except (binascii.Error, ValueError):
+        return None, "Payment screenshot data is corrupted. Please select the image again."
+
+    if not raw_bytes or len(raw_bytes) > _MAX_PROOF_BYTES:
+        return None, "Payment screenshot exceeds the 250 KB compressed size limit."
+
+    # Verify true image magic bytes so disguised non-image payloads cannot be stored.
+    canonical_mime = None
+    if raw_bytes.startswith(b"\xff\xd8\xff") and declared_ext in ("jpeg", "jpg"):
+        canonical_mime = "image/jpeg"
+    elif raw_bytes.startswith(b"\x89PNG\r\n\x1a\n") and declared_ext == "png":
+        canonical_mime = "image/png"
+    elif raw_bytes.startswith(b"RIFF") and len(raw_bytes) >= 12 and raw_bytes[8:12] == b"WEBP" and declared_ext == "webp":
+        canonical_mime = "image/webp"
+
+    if not canonical_mime:
+        return None, "Uploaded file content does not match a valid JPEG, PNG, or WebP image."
+
+    normalized_b64 = base64.b64encode(raw_bytes).decode("ascii")
+    return f"data:{canonical_mime};base64,{normalized_b64}", None
 
 
 def _serialize_bill(bill: dict) -> dict:
@@ -79,6 +123,7 @@ def _serialize_payment(row: dict) -> dict:
         "admin_note": row.get("admin_note") or "",
         "verified_by": row.get("verified_by") or "",
         "verified_at": verified_at.isoformat() if hasattr(verified_at, "isoformat") else verified_at,
+        "has_proof": bool(row.get("has_proof")),
         "created_at": created_at.isoformat() if hasattr(created_at, "isoformat") else created_at,
     }
 
@@ -160,6 +205,10 @@ def submit_student_upi_utr():
     if err_msg:
         return jsonify({"error": err_msg}), 400
 
+    proof_image, proof_err = _validate_proof_image(payload.get("proof_image"))
+    if proof_err:
+        return jsonify({"error": proof_err}), 400
+
     student_note = str(payload.get("student_note") or "").strip()[:255] or None
     claims = getattr(g, "auth_claims", {})
 
@@ -193,6 +242,7 @@ def submit_student_upi_utr():
                 payment_app=payment_app,
                 paid_to_upi_id=paid_to_upi_id,
                 student_note=student_note,
+                proof_image=proof_image,
                 cursor=cursor,
             )
             updated_bill = bill_model.set_bill_pending_verification(
@@ -221,6 +271,7 @@ def submit_student_upi_utr():
                     "utr_number": utr_number,
                     "payment_app": payment_app,
                     "paid_to_upi_id": paid_to_upi_id or "",
+                    "has_proof": bool(proof_image),
                     "status": "PENDING_VERIFICATION",
                 },
                 cursor=cursor,
@@ -278,6 +329,43 @@ def list_pending_upi_payments():
                 "page": page,
                 "limit": limit,
                 "total_pages": total_pages,
+            }
+        ),
+        200,
+    )
+
+
+@payments_bp.get("/<int:payment_id>/proof")
+@require_student_or_admin
+def get_payment_proof_image(payment_id: int):
+    """Lazy-fetch verified payment screenshot proof with strict Admin/Student IDOR check."""
+    row = payment_model.get_payment_proof_by_id(payment_id)
+    if row is None:
+        return jsonify({"error": "Payment record not found."}), 404
+
+    claims = getattr(g, "auth_claims", {})
+    if claims.get("role") != "admin" and int(claims.get("boarder_id", -1)) != int(row["boarder_id"]):
+        return jsonify({"error": "Access denied: you can only view your own payment proof."}), 403
+
+    proof_data = row.get("proof_image")
+    if not proof_data:
+        return jsonify({"error": "No screenshot proof attached to this payment."}), 404
+
+    created_at = row.get("created_at")
+    return (
+        jsonify(
+            {
+                "payment_id": int(row["id"]),
+                "boarder_name": row.get("boarder_name") or "",
+                "room_no": str(row.get("room_no") or ""),
+                "billing_month": row.get("billing_month") or "",
+                "amount": float(row.get("amount") or 0),
+                "utr_number": row.get("utr_number") or "",
+                "payment_app": row.get("payment_app") or "",
+                "paid_to_upi_id": row.get("paid_to_upi_id") or "",
+                "status": row.get("status") or "",
+                "created_at": created_at.isoformat() if hasattr(created_at, "isoformat") else created_at,
+                "proof_image": proof_data,
             }
         ),
         200,

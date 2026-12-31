@@ -13,10 +13,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=18">
-  <link rel="stylesheet" href="css/depth3d.css?v=18">
+  <link rel="stylesheet" href="css/theme.css?v=19">
+  <link rel="stylesheet" href="css/depth3d.css?v=19">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
-  <script type="module" src="js/ui/adminUI.js?v=18"></script>
+  <script type="module" src="js/ui/adminUI.js?v=19"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -359,7 +359,7 @@
       <span class="credit-badge">
         <i data-lucide="code-2"></i>
         <span>Engineered by <strong class="credit-name">Koustav Sahoo</strong></span>
-        <span class="credit-version-pill tabular-nums" data-app-version>v2.3</span>
+        <span class="credit-version-pill tabular-nums" data-app-version>v2.4</span>
       </span>
     </footer>
   </div>
@@ -451,25 +451,6 @@
                 class="form-input form-input-sm tabular-nums"
                 placeholder="Base rent"
               >
-            </div>
-          </div>
-
-          <div class="utility-inputs-grid">
-            <div class="form-group">
-              <label for="boarder-deposit-input" class="form-label">Security Deposit (₹)</label>
-              <input
-                id="boarder-deposit-input"
-                type="number"
-                min="0"
-                step="100"
-                value="0"
-                class="form-input form-input-sm tabular-nums"
-              >
-            </div>
-
-            <div class="form-group">
-              <label for="boarder-join-input" class="form-label">Join Date</label>
-              <input id="boarder-join-input" type="date" class="form-input form-input-sm">
             </div>
           </div>
 
@@ -868,6 +849,28 @@
           <span>Reject &amp; Allow Resubmit</span>
         </button>
       </form>
+    </div>
+  </div>
+
+  <!-- Payment Screenshot Lightbox Viewer Modal -->
+  <div id="proof-viewer-modal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="proof-viewer-title">
+    <div class="modal-3d modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="proof-viewer-title" class="panel-title">Payment Screenshot Proof</h2>
+          <p id="proof-viewer-subtitle" class="panel-subtitle">Verify amount &amp; 12-digit UTR before approving</p>
+        </div>
+        <button id="close-proof-viewer-btn" type="button" class="btn-3d btn-secondary-3d btn-xs-3d" aria-label="Close">
+          <i data-lucide="x"></i>
+          <span>Close</span>
+        </button>
+      </div>
+      <div class="proof-viewer-body">
+        <div id="proof-viewer-meta" class="proof-viewer-meta tabular-nums"></div>
+        <div class="proof-viewer-frame">
+          <img id="proof-viewer-img" class="proof-viewer-img" alt="Student UPI payment screenshot proof">
+        </div>
+      </div>
     </div>
   </div>
 </body>

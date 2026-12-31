@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS payments (
     admin_note VARCHAR(255) NULL,
     verified_by VARCHAR(100) NULL,
     verified_at DATETIME NULL,
+    proof_image MEDIUMTEXT NULL,
     created_at DATETIME NOT NULL,
     CONSTRAINT fk_payments_bill
         FOREIGN KEY (bill_id) REFERENCES monthly_bills(id)
@@ -75,6 +76,8 @@ CREATE TABLE IF NOT EXISTS payments (
     INDEX idx_payments_boarder (boarder_id),
     INDEX idx_payments_status_created (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS proof_image MEDIUMTEXT NULL;
 
 -- ---------------------------------------------------------------------------
 -- 5. Financial & Operational Audit Logs Table

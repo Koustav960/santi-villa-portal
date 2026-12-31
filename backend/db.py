@@ -202,6 +202,7 @@ def ensure_v2_schema() -> None:
                     admin_note VARCHAR(255) NULL,
                     verified_by VARCHAR(100) NULL,
                     verified_at DATETIME NULL,
+                    proof_image MEDIUMTEXT NULL,
                     created_at DATETIME NOT NULL,
                     CONSTRAINT fk_payments_bill
                         FOREIGN KEY (bill_id) REFERENCES monthly_bills(id)
@@ -217,6 +218,18 @@ def ensure_v2_schema() -> None:
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """
             )
+            cursor.execute(
+                """
+                SELECT COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = %s
+                  AND TABLE_NAME = 'payments'
+                  AND COLUMN_NAME = 'proof_image'
+                """,
+                (Config.DB_NAME,),
+            )
+            if not cursor.fetchone():
+                cursor.execute("ALTER TABLE payments ADD COLUMN proof_image MEDIUMTEXT NULL")
             cursor.execute(
                 """
                 CREATE TABLE IF NOT EXISTS audit_logs (

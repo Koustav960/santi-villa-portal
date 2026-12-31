@@ -36,6 +36,7 @@ _PAYMENT_SELECT = """
         p.admin_note,
         p.verified_by,
         p.verified_at,
+        (p.proof_image IS NOT NULL AND p.proof_image <> '') AS has_proof,
         p.created_at
     FROM payments p
     JOIN monthly_bills mb ON p.bill_id = mb.id
@@ -57,6 +58,7 @@ def create_upi_utr_payment(
     payment_app: str,
     paid_to_upi_id: str | None = None,
     student_note: str | None = None,
+    proof_image: str | None = None,
     cursor=None,
 ) -> dict:
     """Insert a PENDING_VERIFICATION UPI_UTR payment record with active_utr uniqueness."""
@@ -64,9 +66,9 @@ def create_upi_utr_payment(
     query = """
         INSERT INTO payments (
             bill_id, boarder_id, method, amount, utr_number, active_utr,
-            payment_app, paid_to_upi_id, status, student_note, created_at
+            payment_app, paid_to_upi_id, status, student_note, proof_image, created_at
         )
-        VALUES (%s, %s, 'UPI_UTR', %s, %s, %s, %s, %s, 'PENDING_VERIFICATION', %s, %s)
+        VALUES (%s, %s, 'UPI_UTR', %s, %s, %s, %s, %s, 'PENDING_VERIFICATION', %s, %s, %s)
     """
     params = (
         int(bill_id),
@@ -77,6 +79,7 @@ def create_upi_utr_payment(
         payment_app,
         paid_to_upi_id or None,
         student_note or None,
+        proof_image or None,
         now,
     )
     if cursor is not None:
@@ -147,6 +150,33 @@ def get_payment_by_id(payment_id: int, cursor=None, for_update: bool = False) ->
         return cursor.fetchone()
     with get_db_cursor() as own_cursor:
         own_cursor.execute(query, (payment_id,))
+        return own_cursor.fetchone()
+
+
+def get_payment_proof_by_id(payment_id: int) -> dict | None:
+    """Lazy-fetch compressed payment screenshot proof along with minimal verification metadata."""
+    query = """
+        SELECT
+            p.id,
+            p.boarder_id,
+            b.name AS boarder_name,
+            r.room_no,
+            mb.billing_month,
+            p.amount,
+            p.utr_number,
+            p.payment_app,
+            p.paid_to_upi_id,
+            p.status,
+            p.proof_image,
+            p.created_at
+        FROM payments p
+        JOIN monthly_bills mb ON p.bill_id = mb.id
+        JOIN boarders b ON p.boarder_id = b.id
+        JOIN rooms r ON b.room_id = r.id
+        WHERE p.id = %s
+    """
+    with get_db_cursor() as own_cursor:
+        own_cursor.execute(query, (int(payment_id),))
         return own_cursor.fetchone()
 
 

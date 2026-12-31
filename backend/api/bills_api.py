@@ -83,6 +83,7 @@ def _serialize_bill(bill: dict, portal_url: str | None = None, latest_payment: d
             "student_note": latest_payment.get("student_note") or "",
             "admin_note": latest_payment.get("admin_note") or "",
             "verified_by": latest_payment.get("verified_by") or "",
+            "has_proof": bool(latest_payment.get("has_proof")),
             "verified_at": lp_verified.isoformat() if hasattr(lp_verified, "isoformat") else lp_verified,
             "created_at": lp_created.isoformat() if hasattr(lp_created, "isoformat") else lp_created,
         }

@@ -2,6 +2,7 @@
 // Fetches config, bills, payments config, settlement, and tickets strictly via js/api/*.js.
 import { changeStudentPin, fetchConfig } from "../api/authApi.js";
 import {
+  fetchPaymentProof,
   fetchPaymentsConfig,
   fetchStudentBills,
   fetchStudentBootstrap,
@@ -21,6 +22,7 @@ const state = {
   upiAccountName: "",
   boarder: null,
   currentBill: null,
+  selectedProofDataUrl: null,
   bills: [],
   historyPage: 1,
   historyLimit: 10,
@@ -231,6 +233,14 @@ function renderPaymentInfoBox(bill) {
     const appVal = bill.payment_app || latestPay?.payment_app || "UPI";
     if (pendingDetailsEl) {
       pendingDetailsEl.textContent = `Submitted UTR: ${utrVal} • App: ${appVal}`;
+    }
+    const hasProof = Boolean(latestPay?.has_proof);
+    const proofBadge = document.getElementById("upi-pending-proof-badge");
+    const viewProofBtn = document.getElementById("view-my-proof-btn");
+    proofBadge?.classList.toggle("is-hidden", !hasProof);
+    if (viewProofBtn) {
+      viewProofBtn.classList.toggle("is-hidden", !hasProof || !latestPay?.id);
+      viewProofBtn.dataset.paymentId = hasProof && latestPay?.id ? String(latestPay.id) : "";
     }
     if (waProofBtn) {
       const proofUrl = bill.whatsapp_proof_url || "";
@@ -544,6 +554,140 @@ function bindEvents() {
     }
   });
 
+  const proofInput = document.getElementById("upi-proof-input");
+  const proofPreviewWrap = document.getElementById("upi-proof-preview-wrap");
+  const proofPreviewImg = document.getElementById("upi-proof-preview");
+  const proofNameEl = document.getElementById("upi-proof-name");
+  const proofSizeEl = document.getElementById("upi-proof-size");
+
+  const clearSelectedProof = () => {
+    state.selectedProofDataUrl = null;
+    if (proofInput) {
+      proofInput.value = "";
+    }
+    proofPreviewWrap?.classList.add("is-hidden");
+    proofPreviewImg?.removeAttribute("src");
+  };
+
+  const compressProofImage = (file) =>
+    new Promise((resolve, reject) => {
+      const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+      if (!allowedTypes.includes(file.type)) {
+        reject(new Error("Please choose a JPEG, PNG, or WebP screenshot image."));
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        reject(new Error("Screenshot file is too large (max 10 MB before compression)."));
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read selected image file."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Selected file is not a valid image."));
+        img.onload = () => {
+          const maxSide = 960;
+          let { width, height } = img;
+          if (width > maxSide || height > maxSide) {
+            const scale = maxSide / Math.max(width, height);
+            width = Math.max(1, Math.round(width * scale));
+            height = Math.max(1, Math.round(height * scale));
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            reject(new Error("Image compression is unavailable on this browser."));
+            return;
+          }
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+          let approxBytes = Math.ceil(((dataUrl.split(",")[1] || "").length * 3) / 4);
+          if (approxBytes > 235 * 1024) {
+            dataUrl = canvas.toDataURL("image/jpeg", 0.52);
+            approxBytes = Math.ceil(((dataUrl.split(",")[1] || "").length * 3) / 4);
+          }
+          if (approxBytes > 245 * 1024) {
+            reject(new Error("Compressed screenshot is still too large. Please crop it and retry."));
+            return;
+          }
+          resolve({ dataUrl, approxBytes });
+        };
+        img.src = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
+
+  proofInput?.addEventListener("change", async () => {
+    const file = proofInput.files?.[0];
+    if (!file) {
+      clearSelectedProof();
+      return;
+    }
+    try {
+      const { dataUrl, approxBytes } = await compressProofImage(file);
+      state.selectedProofDataUrl = dataUrl;
+      if (proofPreviewImg) {
+        proofPreviewImg.src = dataUrl;
+      }
+      if (proofNameEl) {
+        proofNameEl.textContent = file.name || "payment-screenshot.jpg";
+      }
+      if (proofSizeEl) {
+        proofSizeEl.textContent = `${Math.max(1, Math.round(approxBytes / 1024))} KB (compressed)`;
+      }
+      proofPreviewWrap?.classList.remove("is-hidden");
+    } catch (error) {
+      clearSelectedProof();
+      showToast(error.message, "error");
+    }
+  });
+
+  document.getElementById("upi-proof-clear-btn")?.addEventListener("click", clearSelectedProof);
+
+  const studentProofModal = document.getElementById("proof-viewer-modal");
+  const studentProofImg = document.getElementById("student-proof-img");
+  const studentProofMeta = document.getElementById("student-proof-meta");
+  const closeStudentProofModal = () => {
+    studentProofModal?.classList.remove("is-open");
+    studentProofModal?.setAttribute("aria-hidden", "true");
+    studentProofImg?.removeAttribute("src");
+  };
+  document.getElementById("close-student-proof-btn")?.addEventListener("click", closeStudentProofModal);
+  studentProofModal?.addEventListener("click", (event) => {
+    if (event.target === studentProofModal) {
+      closeStudentProofModal();
+    }
+  });
+  document.getElementById("view-my-proof-btn")?.addEventListener("click", async (event) => {
+    const btn = event.currentTarget;
+    const paymentId = Number(btn.dataset.paymentId || 0);
+    if (!paymentId) {
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const res = await fetchPaymentProof(paymentId);
+      if (studentProofMeta) {
+        studentProofMeta.textContent = `${formatInr(res.amount)} • ${res.payment_app || "UPI"} • UTR ${res.utr_number}`;
+      }
+      if (studentProofImg) {
+        studentProofImg.src = res.proof_image;
+      }
+      studentProofModal?.classList.add("is-open");
+      studentProofModal?.setAttribute("aria-hidden", "false");
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   document.getElementById("student-upi-utr-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!state.currentBill) {
@@ -567,8 +711,10 @@ function bindEvents() {
         payment_app,
         paid_to_upi_id,
         student_note,
+        proof_image: state.selectedProofDataUrl || null,
       });
       event.target.reset();
+      clearSelectedProof();
       if (utrCounter) {
         utrCounter.textContent = "0 / 12";
       }

@@ -20,6 +20,7 @@ import {
   fetchExpenses,
   fetchGroupSummary,
   fetchMonthlyBills,
+  fetchPaymentProof,
   fetchPaymentsConfig,
   fetchPendingUpiPayments,
   generateMonthlyBills,
@@ -731,7 +732,7 @@ function populateModalRoomSelect() {
     const occupied = Number(room.active_boarder_count || 0);
     const maxBeds = Number(room.max_beds || 3);
     const floorTag = room.floor === "1st Floor" ? "1F" : "GF";
-    opt.textContent = `R${room.room_no} (${floorTag}) • ${occupied}/${maxBeds}`;
+    opt.textContent = `Room ${room.room_no} (${floorTag} · ${occupied}/${maxBeds} Beds)`;
     select.appendChild(opt);
   });
   if (previous && [...select.options].some((o) => o.value === previous)) {
@@ -775,7 +776,7 @@ function renderModalBoardersList() {
         <div class="boarder-item-card ${selectedClass}">
           <div>
             <div class="boarder-cell-name">${escapeHtml(toTitleCase(b.name))}</div>
-            <div class="boarder-cell-sub tabular-nums">R${escapeHtml(b.room_no)} • ${escapeHtml(b.phone)} • Dep ${formatInr(b.security_deposit || 0)}</div>
+            <div class="boarder-cell-sub tabular-nums">Room ${escapeHtml(b.room_no)} • ${escapeHtml(b.phone)}</div>
           </div>
           <div class="row-actions">
             ${statusBadge}
@@ -902,6 +903,15 @@ function renderPendingUpiQueue() {
       const submittedTime = p.created_at ? p.created_at.replace("T", " ").slice(0, 16) : "-";
       const upiToHtml = p.paid_to_upi_id ? ` • To: ${escapeHtml(p.paid_to_upi_id)}` : "";
       const noteHtml = p.student_note ? `<div class="boarder-cell-sub">Note: ${escapeHtml(p.student_note)}</div>` : "";
+      const proofHint = p.has_proof
+        ? "Screenshot attached — click View Screenshot &amp; match 12-digit UTR in your UPI app"
+        : "No screenshot attached — check WhatsApp proof &amp; match 12-digit UTR in your UPI app";
+      const proofBtnHtml = p.has_proof
+        ? `<button type="button" class="btn-3d btn-sky-3d btn-xs-3d" data-view-proof="${p.id}">
+              <i data-lucide="image"></i>
+              <span>View Screenshot</span>
+            </button>`
+        : "";
       return `
         <article class="pending-upi-row" data-payment-id="${p.id}">
           <div>
@@ -913,10 +923,11 @@ function renderPendingUpiQueue() {
             <div class="boarder-cell-sub tabular-nums">
               ${escapeHtml(p.floor)} • ${escapeHtml(p.billing_month)} • ${escapeHtml(p.payment_app || "UPI")}${upiToHtml} • ${escapeHtml(submittedTime)} IST
             </div>
-            <div class="boarder-cell-sub">Check WhatsApp screenshot proof &amp; match 12-digit UTR in your UPI app</div>
+            <div class="boarder-cell-sub">${proofHint}</div>
             ${noteHtml}
           </div>
           <div class="row-actions">
+            ${proofBtnHtml}
             <button type="button" class="pending-utr-code" data-copy-utr="${escapeHtml(p.utr_number)}" title="Copy 12-digit UTR">
               <span class="tabular-nums">${escapeHtml(p.utr_number)}</span>
               <i data-lucide="copy" class="icon-sm"></i>
@@ -1074,8 +1085,6 @@ function resetBoarderForm() {
   document.getElementById("boarder-name-input").value = "";
   document.getElementById("boarder-phone-input").value = "";
   document.getElementById("boarder-guardian-input").value = "";
-  document.getElementById("boarder-deposit-input").value = "0";
-  document.getElementById("boarder-join-input").value = "";
   const pinInput = document.getElementById("boarder-pin-input");
   pinInput.value = "";
   pinInput.required = true;
@@ -1112,8 +1121,6 @@ function loadBoarderIntoForm(boarderId) {
   document.getElementById("boarder-name-input").value = boarder.name || "";
   document.getElementById("boarder-phone-input").value = boarder.phone || "";
   document.getElementById("boarder-guardian-input").value = boarder.guardian_phone || "";
-  document.getElementById("boarder-deposit-input").value = String(boarder.security_deposit || 0);
-  document.getElementById("boarder-join-input").value = boarder.join_date || boarder.joining_date || "";
   const pinInput = document.getElementById("boarder-pin-input");
   pinInput.value = "";
   pinInput.required = false;
@@ -1482,7 +1489,55 @@ function bindEvents() {
     });
   });
 
+  // Payment Screenshot Proof Lightbox Viewer
+  const proofModal = document.getElementById("proof-viewer-modal");
+  const proofImg = document.getElementById("proof-viewer-img");
+  const proofMeta = document.getElementById("proof-viewer-meta");
+  const closeProofModal = () => {
+    proofModal?.classList.remove("is-open");
+    proofModal?.setAttribute("aria-hidden", "true");
+    if (proofImg) {
+      proofImg.removeAttribute("src");
+    }
+  };
+  document.getElementById("close-proof-viewer-btn")?.addEventListener("click", closeProofModal);
+  proofModal?.addEventListener("click", (event) => {
+    if (event.target === proofModal) {
+      closeProofModal();
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && proofModal?.classList.contains("is-open")) {
+      closeProofModal();
+    }
+  });
+
   document.getElementById("pending-payments-list")?.addEventListener("click", async (event) => {
+    const viewProofBtn = event.target.closest("[data-view-proof]");
+    if (viewProofBtn) {
+      const paymentId = Number(viewProofBtn.dataset.viewProof);
+      viewProofBtn.disabled = true;
+      try {
+        const res = await fetchPaymentProof(paymentId);
+        if (proofMeta) {
+          proofMeta.innerHTML = `
+            <div><strong>${escapeHtml(toTitleCase(res.boarder_name))}</strong> • Room ${escapeHtml(res.room_no)} • ${escapeHtml(res.billing_month)}</div>
+            <div><strong class="currency">${formatInr(res.amount)}</strong> • ${escapeHtml(res.payment_app || "UPI")} • UTR: <strong>${escapeHtml(res.utr_number)}</strong></div>
+          `;
+        }
+        if (proofImg) {
+          proofImg.src = res.proof_image;
+        }
+        proofModal?.classList.add("is-open");
+        proofModal?.setAttribute("aria-hidden", "false");
+      } catch (error) {
+        showToast(error.message, "error");
+      } finally {
+        viewProofBtn.disabled = false;
+      }
+      return;
+    }
+
     const copyBtn = event.target.closest("[data-copy-utr]");
     if (copyBtn) {
       const utr = copyBtn.dataset.copyUtr || "";
@@ -1809,14 +1864,11 @@ function bindEvents() {
   document.getElementById("boarder-crud-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const pinVal = document.getElementById("boarder-pin-input").value.trim();
-    const joinVal = document.getElementById("boarder-join-input").value || "";
     const payload = {
       name: toTitleCase(document.getElementById("boarder-name-input").value),
       phone: document.getElementById("boarder-phone-input").value.trim(),
       guardian_phone: document.getElementById("boarder-guardian-input").value.trim(),
       room_id: Number(document.getElementById("boarder-room-select").value),
-      security_deposit: Number(document.getElementById("boarder-deposit-input").value || 0),
-      join_date: joinVal,
       food_opt_in: document.getElementById("boarder-food-checkbox").checked,
     };
 
