@@ -786,23 +786,40 @@ function applyStudentBootstrapPayload(data) {
   renderMyTickets();
 }
 
-async function initStudentPortal() {
-  const sessionBoarder = getStudentSession();
-  if (!sessionBoarder) {
+function setStudentSkeletonLoading(isLoading) {
+  ["current-bill-month", "current-bill-total", "line-rent", "line-electricity", "line-water", "line-food"].forEach(
+    (id) => {
+      document.getElementById(id)?.classList.toggle("is-loading-skeleton", isLoading);
+    }
+  );
+  const historyList = document.getElementById("history-bills-list");
+  if (!historyList || !isLoading) {
     return;
   }
-  state.boarder = sessionBoarder;
+  document.getElementById("history-empty")?.classList.add("is-hidden");
+  historyList.innerHTML = Array.from({ length: 3 })
+    .map(() => '<div class="skeleton-card" aria-hidden="true"></div>')
+    .join("");
+}
 
-  initIcons();
-  initTiltEffects();
-  initPwaInstall();
-  renderStudentHeader();
-  bindEvents();
+function showStudentLoadError(message) {
+  const banner = document.getElementById("student-load-error");
+  const msgEl = document.getElementById("student-load-error-msg");
+  if (msgEl && message) {
+    msgEl.textContent = message;
+  }
+  banner?.classList.remove("is-hidden");
+}
 
+function hideStudentLoadError() {
+  document.getElementById("student-load-error")?.classList.add("is-hidden");
+}
+
+async function fetchInitialStudentData(sessionBoarder, hasCachedData) {
   const syncBadge = document.getElementById("student-sync-badge");
-  const cached = readDisplayCache("student", sessionBoarder.id, "portal");
-  if (cached?.data) {
-    applyStudentBootstrapPayload(cached.data);
+  hideStudentLoadError();
+  if (!hasCachedData) {
+    setStudentSkeletonLoading(true);
   }
   syncBadge?.classList.remove("is-hidden");
 
@@ -815,6 +832,7 @@ async function initStudentPortal() {
       ticket_page: state.ticketPage,
       ticket_status: state.ticketStatus,
     });
+    setStudentSkeletonLoading(false);
     applyStudentBootstrapPayload(fresh);
     writeDisplayCache("student", sessionBoarder.id, "portal", fresh);
   } catch (error) {
@@ -831,12 +849,49 @@ async function initStudentPortal() {
       renderStudentHeader();
       renderUpiConfigUi();
       await Promise.all([loadStudentBills(1), loadMyTickets(1)]);
-    } catch {
-      showToast(error.message, "error");
+      setStudentSkeletonLoading(false);
+    } catch (fallbackErr) {
+      setStudentSkeletonLoading(false);
+      if (!hasCachedData) {
+        const monthEl = document.getElementById("current-bill-month");
+        if (monthEl) {
+          monthEl.textContent = "Unavailable";
+        }
+        const historyList = document.getElementById("history-bills-list");
+        if (historyList) {
+          historyList.innerHTML = "";
+        }
+        showStudentLoadError(error.message || fallbackErr.message);
+      }
+      showToast(error.message || fallbackErr.message, "error");
     }
   } finally {
     syncBadge?.classList.add("is-hidden");
   }
+}
+
+async function initStudentPortal() {
+  const sessionBoarder = getStudentSession();
+  if (!sessionBoarder) {
+    return;
+  }
+  state.boarder = sessionBoarder;
+
+  initIcons();
+  initTiltEffects();
+  initPwaInstall();
+  renderStudentHeader();
+  bindEvents();
+  document.getElementById("student-retry-btn")?.addEventListener("click", () => {
+    fetchInitialStudentData(sessionBoarder, false);
+  });
+
+  const cached = readDisplayCache("student", sessionBoarder.id, "portal");
+  const hasCached = Boolean(cached?.data);
+  if (hasCached) {
+    applyStudentBootstrapPayload(cached.data);
+  }
+  await fetchInitialStudentData(sessionBoarder, hasCached);
 }
 
 document.addEventListener("DOMContentLoaded", initStudentPortal);

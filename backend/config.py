@@ -53,6 +53,6 @@ class Config:
         CORS_ORIGINS.append(_render_url)
 
     PG_NAME = "Santi Villa"
-    APP_VERSION = "v2.2"
+    APP_VERSION = "v2.3"
     ENABLE_ONLINE_PAYMENT = False
     DEFAULT_PAYMENT_MODE = "CASH"

@@ -1,39 +1,6 @@
 // Encapsulates Admin Audit Logs fetch() calls with Bearer auth and pagination filters.
-// Redirects cleanly on 401 session expiration and propagates server errors.
-import { API_BASE_URL } from "../config.js";
-
-async function requestJson(endpoint, options = {}) {
-  const token = window.sessionStorage.getItem("sv_token");
-  const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
-
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...authHeaders,
-      ...(options.headers || {}),
-    },
-  });
-
-  if (response.status === 401) {
-    window.sessionStorage.clear();
-    window.location.href = "index.html";
-    throw new Error("Session expired. Please sign in again.");
-  }
-
-  let data = {};
-  try {
-    data = await response.json();
-  } catch {
-    data = {};
-  }
-
-  if (!response.ok) {
-    throw new Error(data.error || data.message || `Request failed (${response.status})`);
-  }
-
-  return data;
-}
+// Delegates AbortController timeouts, auth headers, and 401 handling to httpClient.js.
+import { requestJson } from "./httpClient.js";
 
 export function fetchAuditLogs({
   page = 1,

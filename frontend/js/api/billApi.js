@@ -1,39 +1,7 @@
 // Encapsulates billing, WhatsApp parsing, CSV export, expenses, and payment fetch() calls.
-// Attaches signed Bearer token headers and handles 401 session expiration cleanly.
+// Delegates AbortController timeouts, Bearer auth headers, and 401 redirect to httpClient.js.
 import { API_BASE_URL } from "../config.js";
-
-async function requestJson(endpoint, options = {}) {
-  const token = window.sessionStorage.getItem("sv_token");
-  const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
-
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...authHeaders,
-      ...(options.headers || {}),
-    },
-  });
-
-  if (response.status === 401) {
-    window.sessionStorage.clear();
-    window.location.href = "index.html";
-    throw new Error("Session expired. Please sign in again.");
-  }
-
-  let data = {};
-  try {
-    data = await response.json();
-  } catch {
-    data = {};
-  }
-
-  if (!response.ok) {
-    throw new Error(data.error || data.message || `Request failed (${response.status})`);
-  }
-
-  return data;
-}
+import { COLD_START_TIMEOUT_MS, fetchWithTimeout, requestJson } from "./httpClient.js";
 
 export function generateMonthlyBills(payload) {
   return requestJson("/bills/generate", {
@@ -88,10 +56,10 @@ export async function exportMonthlyCsv(
   if (search) {
     params.set("search", search);
   }
-  const response = await fetch(`${API_BASE_URL}/bills/export?${params.toString()}`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/bills/export?${params.toString()}`, {
     method: "GET",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  }, COLD_START_TIMEOUT_MS);
 
   if (response.status === 401) {
     window.sessionStorage.clear();
@@ -198,7 +166,10 @@ export function fetchAdminBootstrap(
   if (search) {
     params.set("search", search);
   }
-  return requestJson(`/admin/bootstrap?${params.toString()}`, { method: "GET" });
+  return requestJson(`/admin/bootstrap?${params.toString()}`, {
+    method: "GET",
+    timeoutMs: COLD_START_TIMEOUT_MS,
+  });
 }
 
 export function fetchStudentBootstrap({
@@ -219,7 +190,10 @@ export function fetchStudentBootstrap({
   if (search) {
     params.set("search", search);
   }
-  return requestJson(`/student/bootstrap?${params.toString()}`, { method: "GET" });
+  return requestJson(`/student/bootstrap?${params.toString()}`, {
+    method: "GET",
+    timeoutMs: COLD_START_TIMEOUT_MS,
+  });
 }
 
 export function fetchExpenses(month) {

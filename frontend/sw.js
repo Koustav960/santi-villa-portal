@@ -1,6 +1,6 @@
 // Service Worker for Santi Villa PWA enabling installable mobile app experience.
 // Uses network-first for all requests and caches static shell assets as offline fallback.
-const CACHE_NAME = "santi-villa-shell-v17";
+const CACHE_NAME = "santi-villa-shell-v18";
 const SHELL_ASSETS = [
   "/",
   "/index.html",

@@ -13,10 +13,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/theme.css?v=17">
-  <link rel="stylesheet" href="css/depth3d.css?v=17">
+  <link rel="stylesheet" href="css/theme.css?v=18">
+  <link rel="stylesheet" href="css/depth3d.css?v=18">
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
-  <script type="module" src="js/ui/studentUI.js?v=17"></script>
+  <script type="module" src="js/ui/studentUI.js?v=18"></script>
 </head>
 <body>
   <div class="app-shell no-print">
@@ -77,6 +77,18 @@
             <span>Install Mobile App</span>
           </button>
         </div>
+      </section>
+
+      <!-- Load Error / Timeout Retry Banner -->
+      <section id="student-load-error" class="retry-state-box is-hidden" role="alert">
+        <div class="retry-state-copy">
+          <strong>Could not load your bills</strong>
+          <span id="student-load-error-msg">The server may be waking up. Tap Retry to reload.</span>
+        </div>
+        <button id="student-retry-btn" type="button" class="btn-3d btn-primary-3d btn-xs-3d">
+          <i data-lucide="refresh-cw"></i>
+          <span>Retry</span>
+        </button>
       </section>
 
       <!-- Highlighted Current Month Itemized Bill Card -->
@@ -337,7 +349,7 @@
       <span class="credit-badge">
         <i data-lucide="code-2"></i>
         <span>Engineered by <strong class="credit-name">Koustav Sahoo</strong></span>
-        <span class="credit-version-pill tabular-nums" data-app-version>v2.2</span>
+        <span class="credit-version-pill tabular-nums" data-app-version>v2.3</span>
       </span>
     </footer>
   </div>

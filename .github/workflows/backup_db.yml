@@ -1,0 +1,84 @@
+# Scheduled free TiDB/MySQL backup using deploy/backup_db.py over certifi TLS.
+# Safety rule: refuses unencrypted artifact upload on public repositories.
+name: Scheduled DB Backup
+
+on:
+  schedule:
+    # Daily at 02:30 UTC (08:00 AM IST)
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check required DB secrets & repo privacy guard
+        id: guard
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if [ -z "$DB_HOST" ]; then
+            echo "SKIP=true" >> "$GITHUB_OUTPUT"
+            echo "Skipping backup: DB_HOST secret is not configured yet."
+            exit 0
+          fi
+          if [ "$REPO_PRIVATE" != "true" ] && [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::Refusing to upload unencrypted DB backup on a public repo. Set BACKUP_PASSPHRASE secret or make the repository private."
+            exit 1
+          fi
+          echo "SKIP=false" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        if: steps.guard.outputs.SKIP != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install minimal backup dependencies
+        if: steps.guard.outputs.SKIP != 'true'
+        run: pip install --no-cache-dir mysql-connector-python certifi python-dotenv
+
+      - name: Run compressed TLS backup
+        if: steps.guard.outputs.SKIP != 'true'
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_SSL_VERIFY: "true"
+          BACKUP_DIR: ${{ runner.temp }}/sv_backups
+          BACKUP_RETENTION_DAYS: "14"
+        run: python deploy/backup_db.py
+
+      - name: Encrypt backup archive if BACKUP_PASSPHRASE is configured
+        if: steps.guard.outputs.SKIP != 'true'
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          BACKUP_DIR: ${{ runner.temp }}/sv_backups
+        run: |
+          if [ -n "$BACKUP_PASSPHRASE" ]; then
+            for f in "$BACKUP_DIR"/*.json.gz; do
+              openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+                -in "$f" -out "${f}.enc" -pass env:BACKUP_PASSPHRASE
+              rm -f "$f"
+            done
+          fi
+
+      - name: Upload backup artifact (14-day retention)
+        if: steps.guard.outputs.SKIP != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: santi-villa-db-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/sv_backups/*
+          retention-days: 14
+          if-no-files-found: error

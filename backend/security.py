@@ -17,6 +17,29 @@ except ImportError:
 _TOKEN_SALT = "santi-villa-pg-auth-v1"
 _RATE_LOCK = threading.Lock()
 _FAILED_ATTEMPTS: dict[str, deque[float]] = defaultdict(deque)
+_MAX_RATE_BUCKETS = 4096
+_PRUNE_THRESHOLD = 512
+
+
+def _prune_stale_buckets_locked(now: float, window_seconds: int) -> None:
+    """Drop expired rate-limit buckets and bound dict size to prevent memory DoS."""
+    stale_keys = [
+        bucket_key
+        for bucket_key, bucket in _FAILED_ATTEMPTS.items()
+        if not bucket or (now - bucket[-1]) > window_seconds
+    ]
+    for bucket_key in stale_keys:
+        _FAILED_ATTEMPTS.pop(bucket_key, None)
+
+    if len(_FAILED_ATTEMPTS) >= _MAX_RATE_BUCKETS:
+        # Evict oldest-updated buckets first if still over cap under spoofed-IP load.
+        ordered = sorted(
+            _FAILED_ATTEMPTS.items(),
+            key=lambda item: item[1][-1] if item[1] else 0.0,
+        )
+        overflow = len(_FAILED_ATTEMPTS) - _MAX_RATE_BUCKETS + 1
+        for bucket_key, _ in ordered[:overflow]:
+            _FAILED_ATTEMPTS.pop(bucket_key, None)
 
 
 def _get_serializer() -> URLSafeTimedSerializer:
@@ -103,9 +126,16 @@ def check_rate_limit(key: str, max_attempts: int = 5, window_seconds: int = 300)
     """Return retry-after seconds if key exceeded max_attempts within window_seconds, else 0."""
     now = time.monotonic()
     with _RATE_LOCK:
-        bucket = _FAILED_ATTEMPTS[key]
+        if len(_FAILED_ATTEMPTS) >= _PRUNE_THRESHOLD:
+            _prune_stale_buckets_locked(now, window_seconds)
+        bucket = _FAILED_ATTEMPTS.get(key)
+        if not bucket:
+            return 0
         while bucket and (now - bucket[0]) > window_seconds:
             bucket.popleft()
+        if not bucket:
+            _FAILED_ATTEMPTS.pop(key, None)
+            return 0
         if len(bucket) >= max_attempts:
             return max(1, int(window_seconds - (now - bucket[0])))
         return 0
@@ -115,6 +145,8 @@ def record_failed_attempt(key: str, window_seconds: int = 300) -> None:
     """Record a failed login attempt timestamp for rate limiting."""
     now = time.monotonic()
     with _RATE_LOCK:
+        if len(_FAILED_ATTEMPTS) >= _PRUNE_THRESHOLD:
+            _prune_stale_buckets_locked(now, window_seconds)
         bucket = _FAILED_ATTEMPTS[key]
         while bucket and (now - bucket[0]) > window_seconds:
             bucket.popleft()

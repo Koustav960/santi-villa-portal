@@ -2185,22 +2185,52 @@ function applyAdminBootstrapData(data) {
   renderPendingUpiQueue();
 }
 
-async function initAdminDashboard() {
-  if (!ensureAdminSession()) {
+function setAdminSkeletonLoading(isLoading) {
+  ["kpi-total-due", "kpi-collected", "kpi-pending", "kpi-food-count"].forEach((id) => {
+    document.getElementById(id)?.classList.toggle("is-loading-skeleton", isLoading);
+  });
+  const tbody = document.getElementById("ledger-tbody");
+  if (!tbody || !isLoading) {
     return;
   }
+  document.getElementById("ledger-table-wrap")?.classList.remove("is-hidden");
+  document.getElementById("ledger-empty")?.classList.add("is-hidden");
+  tbody.innerHTML = Array.from({ length: 5 })
+    .map(
+      () => `
+      <tr class="skeleton-row" aria-hidden="true">
+        <td><span class="skeleton-line skeleton-line-sm"></span></td>
+        <td><span class="skeleton-line"></span></td>
+        <td class="num-col"><span class="skeleton-line skeleton-line-sm"></span></td>
+        <td class="num-col"><span class="skeleton-line skeleton-line-sm"></span></td>
+        <td class="num-col"><span class="skeleton-line skeleton-line-sm"></span></td>
+        <td class="num-col"><span class="skeleton-line skeleton-line-sm"></span></td>
+        <td class="num-col"><span class="skeleton-line skeleton-line-sm"></span></td>
+        <td><span class="skeleton-line skeleton-line-sm"></span></td>
+        <td><span class="skeleton-line skeleton-line-sm"></span></td>
+      </tr>`
+    )
+    .join("");
+}
 
-  initIcons();
-  initTiltEffects();
-  initPwaInstall();
-  populateBillingMonthSelects();
+function showAdminLoadError(message) {
+  const banner = document.getElementById("admin-load-error");
+  const msgEl = document.getElementById("admin-load-error-msg");
+  if (msgEl && message) {
+    msgEl.textContent = message;
+  }
+  banner?.classList.remove("is-hidden");
+}
 
-  bindEvents();
+function hideAdminLoadError() {
+  document.getElementById("admin-load-error")?.classList.add("is-hidden");
+}
 
+async function fetchInitialAdminData(hasCachedData) {
   const syncBadge = document.getElementById("admin-sync-badge");
-  const cached = readDisplayCache("admin", "admin", state.selectedMonth);
-  if (cached?.data) {
-    applyAdminBootstrapData(cached.data);
+  hideAdminLoadError();
+  if (!hasCachedData) {
+    setAdminSkeletonLoading(true);
   }
   syncBadge?.classList.remove("is-hidden");
 
@@ -2209,6 +2239,7 @@ async function initAdminDashboard() {
       page: 1,
       limit: state.ledgerLimit,
     });
+    setAdminSkeletonLoading(false);
     applyAdminBootstrapData(fresh);
     writeDisplayCache("admin", "admin", state.selectedMonth, fresh);
     if (Number(fresh.pending_upi_count || 0) > 0) {
@@ -2230,12 +2261,48 @@ async function initAdminDashboard() {
         loadMonthlyLedger(state.selectedMonth),
         loadPendingUpiPayments(1),
       ]);
-    } catch {
-      showToast(error.message, "error");
+      setAdminSkeletonLoading(false);
+    } catch (fallbackErr) {
+      setAdminSkeletonLoading(false);
+      if (!hasCachedData) {
+        const tbody = document.getElementById("ledger-tbody");
+        if (tbody) {
+          tbody.innerHTML = "";
+        }
+        const countEl = document.getElementById("ledger-count-label");
+        if (countEl) {
+          countEl.textContent = "Unable to load ledger";
+        }
+        showAdminLoadError(error.message || fallbackErr.message);
+      }
+      showToast(error.message || fallbackErr.message, "error");
     }
   } finally {
     syncBadge?.classList.add("is-hidden");
   }
+}
+
+async function initAdminDashboard() {
+  if (!ensureAdminSession()) {
+    return;
+  }
+
+  initIcons();
+  initTiltEffects();
+  initPwaInstall();
+  populateBillingMonthSelects();
+
+  bindEvents();
+  document.getElementById("admin-retry-btn")?.addEventListener("click", () => {
+    fetchInitialAdminData(false);
+  });
+
+  const cached = readDisplayCache("admin", "admin", state.selectedMonth);
+  const hasCached = Boolean(cached?.data);
+  if (hasCached) {
+    applyAdminBootstrapData(cached.data);
+  }
+  await fetchInitialAdminData(hasCached);
 
   window.setInterval(() => {
     if (document.visibilityState === "visible") {

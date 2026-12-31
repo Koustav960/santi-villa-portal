@@ -780,3 +780,99 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* Shimmer Skeleton Loaders & Retry Banner */
+@keyframes svShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-line,
+.skeleton-card,
+.is-loading-skeleton {
+  color: transparent !important;
+  background: linear-gradient(90deg, #E2E8F0 20%, #F1F5F9 45%, #E6F7F5 55%, #E2E8F0 80%);
+  background-size: 200% 100%;
+  animation: svShimmer 1.35s ease-in-out infinite;
+  border-radius: 8px;
+  user-select: none;
+}
+
+.skeleton-line {
+  display: inline-block;
+  height: 14px;
+  width: 100%;
+}
+
+.skeleton-line-sm {
+  height: 11px;
+  width: 65%;
+}
+
+.skeleton-line-lg {
+  height: 20px;
+  width: 55%;
+}
+
+.skeleton-card {
+  height: 68px;
+  width: 100%;
+  border-radius: var(--radius-md);
+}
+
+.skeleton-row td {
+  padding: 14px 12px;
+}
+
+.is-loading-skeleton {
+  min-width: 72px;
+  min-height: 26px;
+  display: inline-block;
+  pointer-events: none;
+}
+
+.retry-state-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid rgba(225, 29, 72, 0.25);
+  background: linear-gradient(135deg, #FFF1F2 0%, #FFFFFF 100%);
+  color: #9F1239;
+  box-shadow: 0 8px 20px -12px rgba(225, 29, 72, 0.22);
+}
+
+.retry-state-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.retry-state-copy strong {
+  font-family: var(--font-heading);
+  font-size: 0.9rem;
+  color: #881337;
+}
+
+.retry-state-copy span {
+  font-size: 0.82rem;
+  color: #9F1239;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line,
+  .skeleton-card,
+  .is-loading-skeleton {
+    animation: none;
+    background: #E2E8F0;
+  }
+}
