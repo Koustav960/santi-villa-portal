@@ -382,25 +382,83 @@ function initAppOpenAnimation() {
 let pendingWaitingWorker = null;
 let pendingSwReg = null;
 let userTriggeredUpdate = false;
+let latestServerVersion = null;
 
-function showAppUpdateBanner(targetVersion = "latest") {
+function isValidVersionTag(value) {
+  return /^v\d+(?:\.\d+)*$/i.test(String(value || "").trim());
+}
+
+function clearUpdateJustRanFlag() {
   try {
-    if (window.sessionStorage.getItem("sv_update_dismissed") === targetVersion) {
-      return;
-    }
+    window.sessionStorage.removeItem("sv_just_updated_at");
   } catch {
     // Ignore storage error
   }
+}
 
-  if (document.getElementById("sv-update-banner")) {
+function didJustRunUpdate() {
+  try {
+    const ts = Number(window.sessionStorage.getItem("sv_just_updated_at") || 0);
+    if (!ts) {
+      return false;
+    }
+    if (Date.now() - ts < 15000) {
+      return true;
+    }
+    window.sessionStorage.removeItem("sv_just_updated_at");
+  } catch {
+    // Ignore storage error
+  }
+  return false;
+}
+
+async function clearRuntimeCaches() {
+  clearAllDisplayCaches();
+  if ("caches" in window) {
+    try {
+      const keys = await window.caches.keys();
+      await Promise.all(keys.map((key) => window.caches.delete(key)));
+    } catch {
+      // Ignore cache API error
+    }
+  }
+}
+
+function forceReloadNow() {
+  try {
+    window.sessionStorage.setItem("sv_just_updated_at", String(Date.now()));
+  } catch {
+    // Ignore storage error
+  }
+  window.location.reload();
+}
+
+function showAppUpdateBanner(targetVersion = "") {
+  if (didJustRunUpdate()) {
+    return;
+  }
+
+  const displayVersion = isValidVersionTag(targetVersion)
+    ? targetVersion
+    : isValidVersionTag(latestServerVersion)
+      ? latestServerVersion
+      : "Latest";
+
+  const existingBanner = document.getElementById("sv-update-banner");
+  if (existingBanner) {
+    const existingTitle = existingBanner.querySelector(".sv-update-title");
+    if (existingTitle) {
+      existingTitle.textContent = `App Update Available (${displayVersion})`;
+    }
     return;
   }
 
   const banner = document.createElement("aside");
   banner.id = "sv-update-banner";
   banner.className = "sv-update-banner";
-  banner.setAttribute("role", "status");
-  banner.setAttribute("aria-live", "polite");
+  banner.setAttribute("role", "alertdialog");
+  banner.setAttribute("aria-live", "assertive");
+  banner.setAttribute("aria-label", "Mandatory app update available");
 
   const head = document.createElement("div");
   head.className = "sv-update-head";
@@ -414,66 +472,67 @@ function showAppUpdateBanner(targetVersion = "latest") {
   const copyWrap = document.createElement("div");
   const titleEl = document.createElement("div");
   titleEl.className = "sv-update-title";
-  titleEl.textContent = `App Update Available (${targetVersion})`;
+  titleEl.textContent = `App Update Available (${displayVersion})`;
   const subEl = document.createElement("div");
   subEl.className = "sv-update-sub";
-  subEl.textContent = "Tap Update Now to apply the newest features & fixes.";
+  subEl.textContent = "Please update now to use the latest version with new features & fixes.";
   copyWrap.append(titleEl, subEl);
   head.append(iconBox, copyWrap);
 
   const actions = document.createElement("div");
   actions.className = "sv-update-actions";
 
-  const laterBtn = document.createElement("button");
-  laterBtn.type = "button";
-  laterBtn.className = "btn-3d btn-secondary-3d btn-xs-3d";
-  laterBtn.textContent = "Later";
-  laterBtn.addEventListener("click", () => {
-    try {
-      window.sessionStorage.setItem("sv_update_dismissed", targetVersion);
-    } catch {
-      // Ignore storage error
-    }
-    banner.remove();
-  });
-
   const updateBtn = document.createElement("button");
   updateBtn.type = "button";
   updateBtn.id = "sv-apply-update-btn";
-  updateBtn.className = "btn-3d btn-emerald-3d btn-xs-3d";
+  updateBtn.className = "btn-3d btn-emerald-3d btn-sm-3d btn-block";
   updateBtn.textContent = "Update Now";
   updateBtn.addEventListener("click", async () => {
     userTriggeredUpdate = true;
     updateBtn.disabled = true;
     updateBtn.textContent = "Updating...";
-    clearAllDisplayCaches();
+
+    const versionToSave = isValidVersionTag(targetVersion)
+      ? targetVersion
+      : isValidVersionTag(latestServerVersion)
+        ? latestServerVersion
+        : "";
     try {
-      window.localStorage.setItem("sv_seen_app_version", targetVersion);
+      if (versionToSave) {
+        window.localStorage.setItem("sv_seen_app_version", versionToSave);
+      }
       window.sessionStorage.removeItem("sv_update_dismissed");
+      window.sessionStorage.setItem("sv_just_updated_at", String(Date.now()));
     } catch {
       // Ignore storage error
     }
-    if (pendingWaitingWorker) {
-      pendingWaitingWorker.postMessage({ type: "SKIP_WAITING" });
-      window.setTimeout(() => window.location.reload(), 1500);
+
+    await clearRuntimeCaches();
+
+    const waitingWorker = pendingWaitingWorker || pendingSwReg?.waiting || null;
+    if (waitingWorker) {
+      waitingWorker.postMessage({ type: "SKIP_WAITING" });
+      window.setTimeout(forceReloadNow, 3000);
       return;
     }
+
     if (pendingSwReg) {
       try {
         await pendingSwReg.update();
         if (pendingSwReg.waiting) {
           pendingSwReg.waiting.postMessage({ type: "SKIP_WAITING" });
-          window.setTimeout(() => window.location.reload(), 1500);
+          window.setTimeout(forceReloadNow, 3000);
           return;
         }
       } catch {
         // Fallback to reload below
       }
     }
-    window.location.reload();
+
+    forceReloadNow();
   });
 
-  actions.append(laterBtn, updateBtn);
+  actions.append(updateBtn);
   banner.append(head, actions);
   document.body.appendChild(banner);
   initIcons();
@@ -483,16 +542,22 @@ function applyVersionUpdateState(serverVersion) {
   if (!serverVersion) {
     return;
   }
+  latestServerVersion = serverVersion;
   document.querySelectorAll("[data-app-version]").forEach((el) => {
     el.textContent = serverVersion;
   });
   try {
     const prevVersion = window.localStorage.getItem("sv_seen_app_version");
-    if (!prevVersion) {
+    // Auto-heal any non-version string saved by earlier builds (e.g. "New Version") to stop update loops.
+    if (!prevVersion || !isValidVersionTag(prevVersion)) {
       window.localStorage.setItem("sv_seen_app_version", serverVersion);
-    } else if (prevVersion !== serverVersion) {
-      showAppUpdateBanner(serverVersion);
+      return;
     }
+    if (prevVersion === serverVersion) {
+      clearUpdateJustRanFlag();
+      return;
+    }
+    showAppUpdateBanner(serverVersion);
   } catch {
     // Ignore storage restrictions cleanly
   }
@@ -517,8 +582,7 @@ export function initPwaInstall() {
         return;
       }
       refreshing = true;
-      clearAllDisplayCaches();
-      window.location.reload();
+      forceReloadNow();
     });
 
     navigator.serviceWorker
@@ -527,7 +591,7 @@ export function initPwaInstall() {
         pendingSwReg = reg;
         if (reg.waiting && navigator.serviceWorker.controller) {
           pendingWaitingWorker = reg.waiting;
-          showAppUpdateBanner("New Version");
+          showAppUpdateBanner(latestServerVersion || "");
         }
 
         reg.addEventListener("updatefound", () => {
@@ -538,7 +602,7 @@ export function initPwaInstall() {
           nextWorker.addEventListener("statechange", () => {
             if (nextWorker.state === "installed" && navigator.serviceWorker.controller) {
               pendingWaitingWorker = nextWorker;
-              showAppUpdateBanner("New Version");
+              showAppUpdateBanner(latestServerVersion || "");
             }
           });
         });
