@@ -136,6 +136,7 @@ const state = {
   pendingUpiLimit: 20,
   pendingUpiTotal: 0,
   pendingUpiTotalPages: 1,
+  proofCache: new Map(),
   activeMarkPaidBillId: null,
   activeMarkPaidMode: "CASH",
   activeRejectPaymentId: null,
@@ -904,30 +905,41 @@ function renderPendingUpiQueue() {
       const upiToHtml = p.paid_to_upi_id ? ` • To: ${escapeHtml(p.paid_to_upi_id)}` : "";
       const noteHtml = p.student_note ? `<div class="boarder-cell-sub">Note: ${escapeHtml(p.student_note)}</div>` : "";
       const proofHint = p.has_proof
-        ? "Screenshot attached — click View Screenshot &amp; match 12-digit UTR in your UPI app"
+        ? "Tap screenshot to zoom &amp; match 12-digit UTR in your UPI app"
         : "No screenshot attached — check WhatsApp proof &amp; match 12-digit UTR in your UPI app";
-      const proofBtnHtml = p.has_proof
-        ? `<button type="button" class="btn-3d btn-sky-3d btn-xs-3d" data-view-proof="${p.id}">
-              <i data-lucide="image"></i>
-              <span>View Screenshot</span>
+      const cachedProof = state.proofCache.get(Number(p.id));
+      const thumbSrcAttr = cachedProof?.proof_image ? `src="${escapeHtml(cachedProof.proof_image)}"` : "";
+      const thumbImgClass = cachedProof?.proof_image
+        ? "pending-proof-thumb-img"
+        : "pending-proof-thumb-img is-hidden";
+      const thumbBtnClass = cachedProof?.proof_image
+        ? "pending-proof-thumb-btn"
+        : "pending-proof-thumb-btn is-loading";
+      const proofThumbHtml = p.has_proof
+        ? `<button type="button" class="${thumbBtnClass}" data-view-proof="${p.id}" aria-label="Tap to view payment screenshot full size">
+              <img class="${thumbImgClass}" data-inline-proof-id="${p.id}" ${thumbSrcAttr} alt="Payment screenshot proof">
+              <span class="pending-proof-fallback is-hidden" data-inline-proof-fallback="${p.id}">Tap to view</span>
+              <span class="pending-proof-zoom-tag">Tap to zoom</span>
             </button>`
         : "";
       return `
         <article class="pending-upi-row" data-payment-id="${p.id}">
-          <div>
-            <div class="row-actions">
-              <span class="status-pill badge-teal">Room ${escapeHtml(p.room_no)}</span>
-              <div class="boarder-cell-name">${escapeHtml(p.boarder_name)}</div>
-              <span class="total-amount-pill tabular-nums">${formatInr(p.amount)}</span>
+          <div class="pending-upi-content">
+            ${proofThumbHtml}
+            <div class="pending-upi-info">
+              <div class="row-actions">
+                <span class="status-pill badge-teal">Room ${escapeHtml(p.room_no)}</span>
+                <div class="boarder-cell-name">${escapeHtml(p.boarder_name)}</div>
+                <span class="total-amount-pill tabular-nums">${formatInr(p.amount)}</span>
+              </div>
+              <div class="boarder-cell-sub tabular-nums">
+                ${escapeHtml(p.floor)} • ${escapeHtml(p.billing_month)} • ${escapeHtml(p.payment_app || "UPI")}${upiToHtml} • ${escapeHtml(submittedTime)} IST
+              </div>
+              <div class="boarder-cell-sub">${proofHint}</div>
+              ${noteHtml}
             </div>
-            <div class="boarder-cell-sub tabular-nums">
-              ${escapeHtml(p.floor)} • ${escapeHtml(p.billing_month)} • ${escapeHtml(p.payment_app || "UPI")}${upiToHtml} • ${escapeHtml(submittedTime)} IST
-            </div>
-            <div class="boarder-cell-sub">${proofHint}</div>
-            ${noteHtml}
           </div>
           <div class="row-actions">
-            ${proofBtnHtml}
             <button type="button" class="pending-utr-code" data-copy-utr="${escapeHtml(p.utr_number)}" title="Copy 12-digit UTR">
               <span class="tabular-nums">${escapeHtml(p.utr_number)}</span>
               <i data-lucide="copy" class="icon-sm"></i>
@@ -946,6 +958,39 @@ function renderPendingUpiQueue() {
     })
     .join("");
   initIcons();
+  hydrateInlinePaymentProofs();
+}
+
+function hydrateInlinePaymentProofs() {
+  state.pendingUpiItems.forEach((p) => {
+    const paymentId = Number(p.id);
+    if (!p.has_proof || state.proofCache.has(paymentId)) {
+      return;
+    }
+    fetchPaymentProof(paymentId)
+      .then((res) => {
+        if (!res?.proof_image) {
+          return;
+        }
+        state.proofCache.set(paymentId, res);
+        const imgEl = document.querySelector(`[data-inline-proof-id="${paymentId}"]`);
+        const btnEl = imgEl?.closest("[data-view-proof]");
+        const fallbackEl = document.querySelector(`[data-inline-proof-fallback="${paymentId}"]`);
+        if (imgEl) {
+          imgEl.src = res.proof_image;
+          imgEl.classList.remove("is-hidden");
+        }
+        btnEl?.classList.remove("is-loading");
+        fallbackEl?.classList.add("is-hidden");
+      })
+      .catch(() => {
+        const imgEl = document.querySelector(`[data-inline-proof-id="${paymentId}"]`);
+        const btnEl = imgEl?.closest("[data-view-proof]");
+        const fallbackEl = document.querySelector(`[data-inline-proof-fallback="${paymentId}"]`);
+        btnEl?.classList.remove("is-loading");
+        fallbackEl?.classList.remove("is-hidden");
+      });
+  });
 }
 
 async function loadPendingUpiPayments(page = state.pendingUpiPage) {
@@ -1518,7 +1563,10 @@ function bindEvents() {
       const paymentId = Number(viewProofBtn.dataset.viewProof);
       viewProofBtn.disabled = true;
       try {
-        const res = await fetchPaymentProof(paymentId);
+        const res = state.proofCache.get(paymentId) || (await fetchPaymentProof(paymentId));
+        if (res?.proof_image) {
+          state.proofCache.set(paymentId, res);
+        }
         if (proofMeta) {
           proofMeta.innerHTML = `
             <div><strong>${escapeHtml(toTitleCase(res.boarder_name))}</strong> • Room ${escapeHtml(res.room_no)} • ${escapeHtml(res.billing_month)}</div>
@@ -1556,6 +1604,7 @@ function bindEvents() {
       approveBtn.disabled = true;
       try {
         await approveUpiPayment(paymentId);
+        state.proofCache.delete(paymentId);
         clearAllDisplayCaches();
         showToast("UPI payment approved & bill marked PAID.", "success");
         await Promise.all([

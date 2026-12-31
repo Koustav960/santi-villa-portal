@@ -157,19 +157,22 @@
 
         <!-- Pending Verification Box (when bill status is PENDING_VERIFICATION) -->
         <div id="upi-pending-banner" class="upi-pending-banner is-hidden" role="status">
-          <div>
-            <strong>Verification Pending — PDF receipt unlocks after Admin approval</strong>
-            <div id="upi-pending-details" class="tabular-nums">Submitted UTR: -</div>
-            <div id="upi-pending-proof-badge" class="proof-badge-inline is-hidden">
-              <i data-lucide="image" class="icon-sm"></i>
-              <span>Screenshot attached for Admin</span>
+          <div class="pending-upi-content">
+            <button id="view-my-proof-btn" type="button" class="pending-proof-thumb-btn is-loading is-hidden" aria-label="Tap to view payment screenshot full size">
+              <img id="student-inline-proof-img" class="pending-proof-thumb-img is-hidden" alt="Your uploaded payment screenshot">
+              <span id="student-inline-proof-fallback" class="pending-proof-fallback is-hidden">Tap to view</span>
+              <span class="pending-proof-zoom-tag">Tap to zoom</span>
+            </button>
+            <div class="pending-upi-info">
+              <strong>Verification Pending — PDF receipt unlocks after Admin approval</strong>
+              <div id="upi-pending-details" class="tabular-nums">Submitted UTR: -</div>
+              <div id="upi-pending-proof-badge" class="proof-badge-inline is-hidden">
+                <i data-lucide="image" class="icon-sm"></i>
+                <span>Screenshot attached (tap thumbnail to zoom)</span>
+              </div>
             </div>
           </div>
           <div class="row-actions">
-            <button id="view-my-proof-btn" type="button" class="btn-3d btn-sky-3d btn-sm-3d is-hidden">
-              <i data-lucide="eye"></i>
-              <span>View Screenshot</span>
-            </button>
             <a id="send-wa-proof-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn-3d btn-emerald-3d btn-sm-3d is-hidden">
               <i data-lucide="message-circle"></i>
               <span>Send on WhatsApp</span>

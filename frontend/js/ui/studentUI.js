@@ -23,6 +23,7 @@ const state = {
   boarder: null,
   currentBill: null,
   selectedProofDataUrl: null,
+  proofCache: new Map(),
   bills: [],
   historyPage: 1,
   historyLimit: 10,
@@ -237,10 +238,49 @@ function renderPaymentInfoBox(bill) {
     const hasProof = Boolean(latestPay?.has_proof);
     const proofBadge = document.getElementById("upi-pending-proof-badge");
     const viewProofBtn = document.getElementById("view-my-proof-btn");
+    const inlineImg = document.getElementById("student-inline-proof-img");
+    const inlineFallback = document.getElementById("student-inline-proof-fallback");
     proofBadge?.classList.toggle("is-hidden", !hasProof);
     if (viewProofBtn) {
-      viewProofBtn.classList.toggle("is-hidden", !hasProof || !latestPay?.id);
-      viewProofBtn.dataset.paymentId = hasProof && latestPay?.id ? String(latestPay.id) : "";
+      const paymentId = hasProof && latestPay?.id ? Number(latestPay.id) : 0;
+      viewProofBtn.classList.toggle("is-hidden", !paymentId);
+      viewProofBtn.dataset.paymentId = paymentId ? String(paymentId) : "";
+      if (paymentId) {
+        const cached = state.proofCache.get(paymentId);
+        if (cached?.proof_image && inlineImg) {
+          inlineImg.src = cached.proof_image;
+          inlineImg.classList.remove("is-hidden");
+          inlineFallback?.classList.add("is-hidden");
+          viewProofBtn.classList.remove("is-loading");
+        } else {
+          inlineImg?.classList.add("is-hidden");
+          inlineFallback?.classList.add("is-hidden");
+          viewProofBtn.classList.add("is-loading");
+          fetchPaymentProof(paymentId)
+            .then((res) => {
+              if (!res?.proof_image) {
+                return;
+              }
+              state.proofCache.set(paymentId, res);
+              if (Number(viewProofBtn.dataset.paymentId) !== paymentId) {
+                return;
+              }
+              if (inlineImg) {
+                inlineImg.src = res.proof_image;
+                inlineImg.classList.remove("is-hidden");
+              }
+              viewProofBtn.classList.remove("is-loading");
+              inlineFallback?.classList.add("is-hidden");
+            })
+            .catch(() => {
+              if (Number(viewProofBtn.dataset.paymentId) !== paymentId) {
+                return;
+              }
+              viewProofBtn.classList.remove("is-loading");
+              inlineFallback?.classList.remove("is-hidden");
+            });
+        }
+      }
     }
     if (waProofBtn) {
       const proofUrl = bill.whatsapp_proof_url || "";
@@ -672,7 +712,10 @@ function bindEvents() {
     }
     btn.disabled = true;
     try {
-      const res = await fetchPaymentProof(paymentId);
+      const res = state.proofCache.get(paymentId) || (await fetchPaymentProof(paymentId));
+      if (res?.proof_image) {
+        state.proofCache.set(paymentId, res);
+      }
       if (studentProofMeta) {
         studentProofMeta.textContent = `${formatInr(res.amount)} • ${res.payment_app || "UPI"} • UTR ${res.utr_number}`;
       }

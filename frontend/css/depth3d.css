@@ -977,3 +977,105 @@
   font-weight: 600;
   color: #0F766E;
 }
+
+/* Inline Direct Screenshot Preview (Tap to Zoom) */
+.pending-upi-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.upi-pending-banner .pending-upi-content {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.pending-upi-info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.pending-proof-thumb-btn {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 112px;
+  padding: 3px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(15, 118, 110, 0.28);
+  background: #FFFFFF;
+  box-shadow: 0 6px 14px -8px rgba(15, 23, 42, 0.28);
+  cursor: pointer;
+  overflow: hidden;
+  flex-shrink: 0;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.pending-proof-thumb-btn:hover {
+  transform: translateY(-2px);
+  border-color: #0F766E;
+  box-shadow: 0 10px 20px -10px rgba(15, 118, 110, 0.42);
+}
+
+.pending-proof-thumb-btn:focus-visible {
+  outline: 2px solid #0F766E;
+  outline-offset: 2px;
+}
+
+.pending-proof-thumb-btn.is-loading {
+  background: linear-gradient(90deg, #E2E8F0 20%, #F1F5F9 45%, #E6F7F5 55%, #E2E8F0 80%);
+  background-size: 200% 100%;
+  animation: svShimmer 1.35s ease-in-out infinite;
+}
+
+.pending-proof-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 8px;
+  display: block;
+}
+
+.pending-proof-thumb-img.is-hidden {
+  display: none;
+}
+
+.pending-proof-zoom-tag {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #FFFFFF;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.pending-proof-fallback {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #475569;
+  text-align: center;
+  padding: 4px;
+}
+
+.pending-proof-fallback.is-hidden {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pending-proof-thumb-btn.is-loading {
+    animation: none;
+    background: #E2E8F0;
+  }
+}
