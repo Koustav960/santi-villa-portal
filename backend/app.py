@@ -78,6 +78,8 @@ def create_app() -> Flask:
             total_ms = (time.perf_counter() - float(getattr(g, "req_start_ts", time.perf_counter()))) * 1000.0
             db_ms = float(getattr(g, "db_time_ms", 0.0))
             response.headers["Server-Timing"] = f"db;dur={db_ms:.1f}, total;dur={total_ms:.1f}"
+        elif request.path.startswith("/assets/"):
+            response.headers["Cache-Control"] = "public, max-age=86400"
         return response
 
     @flask_app.errorhandler(404)
